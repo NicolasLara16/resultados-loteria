@@ -59,7 +59,7 @@
 │   │   ├── layout/               # Header, Footer, SkipLink, Container (docs/03)
 │   │   └── ads/                  # AdSlot com altura reservada (inativo até C5+; proibido em /conferir)
 │   ├── lib/                      # utilitários (datas America/Sao_Paulo, formatação BRL, seo/jsonld)
-│   ├── middleware.ts             # headers/CSP por CLASSE de rota (informativo | ferramentas | api), ver §1.1
+│   ├── proxy.ts                  # (Next 16: "middleware" virou "proxy") headers/CSP por CLASSE de rota, ver §1.1
 │   └── styles/tokens.css, globals.css  # Tailwind v4 @theme + tokens do docs/02
 ├── scripts/
 │   ├── ingest.ts                 # CLI (único caminho de ingestão, D22): --mod=… --latest|--backfill|--refresh|--reconcile
@@ -86,7 +86,7 @@
 - Links para `/conferir` e `/*/conferir`, e de lá para fora, são `<a href>` simples. Lint proíbe `next/link`, `router.push/replace` e prefetch com esse destino (D21).
 - `src/data/sources/**` usa apenas constantes de host do próprio código. É proibido ler URL de env, query ou input (M1/B5).
 
-### 1.1 Headers por classe de rota (`middleware.ts`, detalhes em docs/00 D21)
+### 1.1 Headers por classe de rota (`src/proxy.ts`, antigo `middleware.ts` no Next 16; detalhes em docs/00 D21)
 | Classe | Rotas | Renderização | CSP | Outros headers |
 |--------|-------|--------------|-----|----------------|
 | ferramentas | `/conferir`, `/[loteria]/conferir` | dinâmica | **enforced** com nonce por resposta: `script-src 'self' 'nonce-{n}' 'strict-dynamic'`, `connect-src 'self'`, `object-src 'none'`, `base-uri 'none'`, `form-action 'none'`, `frame-src 'none'`, `frame-ancestors 'none'`, sem reporte externo | `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `Permissions-Policy` restrita, `X-Content-Type-Options: nosniff` |

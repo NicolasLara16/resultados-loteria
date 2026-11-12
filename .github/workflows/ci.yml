@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+# Permissões mínimas (docs/04 §6, docs/08 B6).
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      # TODO(B6): fixar actions por SHA de commit (não consultado: acesso ao GitHub fora do escopo do C0 etapa 1).
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      # Lockfile versionado; sem scripts de instalação (nenhum é necessário no Linux).
+      - run: npm ci --ignore-scripts
+      - name: Auditoria de advisories (falha em high/critical; sem audit fix automático)
+        run: npm audit --audit-level=high
+      - name: Auditoria de dependências de produção (falha em moderate+)
+        run: npm audit --omit=dev --audit-level=moderate
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
