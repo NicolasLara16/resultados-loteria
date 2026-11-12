@@ -1,6 +1,60 @@
 # Primeira revisão formal de segurança — plano consolidado / Ciclo C0
 
-**Data da primeira revisão:** 2026-11-11. **Revisão de acompanhamento:** 2026-11-11, após D21–D24 e atualizações de `docs/01`–`docs/07`. **Natureza:** revisão de projeto, sem código nem infraestrutura implantada; severidades abaixo são prioridades de risco do plano, não vulnerabilidades confirmadas. **A seção de acompanhamento a seguir substitui o veredito histórico da primeira revisão, preservado abaixo para rastreabilidade.**
+## Revisão formal do código C0 — etapas 1 e 2 (2026-11-12)
+
+**Revisão:** commits `24dddbf` e `8a0bda1`, código real no worktree em 2026-11-12. Examinei `src/proxy.ts`, `src/lib/security/headers.ts`, layouts/rotas, `eslint.config.mjs`, testes, Dockerfile, CI, `next.config.ts`, `.npmrc`, `.env.example`, hosts fixos, registry e lockfile. **Escopo:** C0 local; não auditei Docker/Coolify/Oracle/GitHub em execução. Mudanças simultâneas de outros agentes em `docs/00` e arquivos `docs/09`/`docs/10` não foram feitas por esta revisão. Achados abaixo separam **risco observado no código**, **lacuna de teste** e **controle dependente de implantação**; não são exploração confirmada.
+
+### Resultado dos checks executados pelo auditor
+
+| Check | Resultado observado |
+| --- | --- |
+| `npm audit --audit-level=high` | **Passou**: 0 altas/críticas; **8 moderadas** de `minimatch` na cadeia `typescript-eslint`/`eslint-config-next` (ferramentas dev). Não executei `npm audit fix`. |
+| `npm audit --omit=dev --audit-level=moderate` | **Passou**: 0 vulnerabilidades na árvore de produção. |
+| `npm ls basic-ftp --json` | `basic-ftp` **6.2.6** via override em `package.json:47–49`; cadeia `@lhci/cli` → `proxy-agent` → `pac-proxy-agent` → `get-uri` conforme D25. |
+| `npm run format:check`, `npm run lint`, `npm run typecheck` | **Passaram**, exit 0. |
+| `npm test` | **Passou**: 4 arquivos, 59 testes aprovados, 1 `todo` de invariante do registry para C1 (`src/lotteries/core/__tests__/registry.test.ts:78–87`). |
+| `npm run build` | **Passou** em Next 16.4.6: rotas `/conferir` e `/[loteria]/conferir` dinâmicas; só `/api/health` como API; Proxy presente. |
+| `npm run test:e2e -- --reporter=line` | **Passou**: 32/32 em mobile/desktop Chromium, incluindo navegação de documento, CSP nonce, `no-store`, volta/avanço, ausência de requests a hosts externos e axe. Os testes não têm apostas digitáveis ainda. |
+| `npm run test:lighthouse` | **Passou** nas três URLs do C0; relatórios locais indicam performance **1,00** e acessibilidade **1,00** em `/`, `/conferir`, `/mega-sena/conferir` (preset desktop de `lighthouserc.json:13–15`). |
+| Docker | `docker version` não alcançou o daemon (`dockerDesktopLinuxEngine` indisponível). **Sem build arm64, `docker inspect`, execução não-root ou healthcheck no container verificados por mim.** |
+
+### Achados por severidade
+
+**Alta:** nenhum achado alto **confirmado no código C0** dentro do escopo local. Isso não equivale a atestar os controles de produção nem a privacidade de um conferidor ainda inexistente.
+
+| Severidade / ID | Evidência (arquivo:linha) | Risco e limite da evidência | Correção recomendada / prazo |
+| --- | --- | --- | --- |
+| **Média C0-1 — CI não fixa actions por commit** | `.github/workflows/ci.yml:23–30` usa `actions/checkout@v4` e `actions/setup-node@v4`; `:23` já contém TODO. | Tags móveis permitem que uma atualização da action altere código executado com permissões do workflow; não há evidência de comprometimento. `permissions: contents: read` (`:9–10`) e `persist-credentials: false` (`:24–26`) limitam impacto, mas não eliminam risco da cadeia de suprimentos. | Fixar ambas por SHA completo revisado, manter comentário da versão humana e política de atualização; gate antes de depender do CI para deploy automático/PR externo. O TODO conhecido não impede **C1–C3 local**. |
+| **Média C0-2 — CSP informativa permite inline** | `src/lib/security/headers.ts:50–69`, especialmente `:59–60`; `src/app/(informativo)/layout.tsx:18–25`. | `'unsafe-inline'` reduz a defesa contra XSS nas páginas de resultado quando começarem a renderizar dados externos em C2. Hoje só há texto estático; não há sink explorável observado nem apostas nesse layout. O risco foi aceito em D21, mas o controle XSS passa a depender fortemente de validação/escape. | Em C2, validar resultados/URLs antes de renderizar, evitar `dangerouslySetInnerHTML`/HTML remoto e testar payload malicioso em dados de sorteio; avaliar CSP com hashes/SRI sem perder ISR. Antes de AdSense, resolver também a incompatibilidade entre política enforced `self` e hosts de ads apenas em `Report-Only` (N2). |
+| **Baixa C0-3 — cobertura do lint D21 tem limites sintáticos** | `eslint.config.mjs:11–37` detecta destinos literais/templates e `:77–109` restringe imports; `tests/unit/lint-d21.test.ts:23–79` cobre exemplos. | Um destino montado por variável/função ou script externo importado por módulo intermediário pode escapar da regra sintática; não há tal rota no C0. O E2E atual comprova os links existentes, não futuras refatorações. | Manter revisão de código e E2E para cada nova navegação/import; quando o conferidor funcional surgir, testar partindo de página com tag de anúncio de teste e aposta sentinela (docs/05 C3/C5). |
+| **Baixa C0-4 — registry congelado apenas superficialmente** | `src/lotteries/core/registry.ts:23–35` congela array/módulo, mas `theme` e `seo` internos seguem mutáveis; `:38–67` devolve referências dos módulos. O teste `registry.test.ts:57–65` verifica apenas o nível superior. | Código futuro com referência ao módulo pode alterar metadados compartilhados no processo; nenhuma entrada externa alcança essa mutação no C0. É defesa de integridade para crescimento modular, não vulnerabilidade confirmada. | Congelar ou copiar também metadados aninhados, ou tornar acesso imutável por contrato e teste, antes de módulos novos; adicionar o teste `enabled => rules/schema/adapt` no C1 (`registry.test.ts:78–87`). |
+| **Baixa C0-5 — HSTS e rate limiting dependem do proxy** | `src/lib/security/headers.ts:78–111` não define HSTS; `src/proxy.ts:10–33` só anexa headers locais; não há configuração Traefik/Oracle versionada no C0. | Não é defeito confirmável sem resposta HTTPS final e configuração do host. A API futura depende de rate limit no Traefik (docs/05 C0, docs/06 §3.1). | Medir resposta externa real após HTTPS, inventariar subdomínios antes de HSTS, e comprovar regra/bypass/IP real no Traefik e NSG/firewall da VPS antes de encerrar C0 operacional. |
+| **Baixa C0-6 — testes de privacidade ainda não são sentinela de apostas** | `tests/e2e/isolamento.spec.ts:127–147` verifica apenas hosts externos no carregamento direto; `src/app/(ferramentas)/[loteria]/conferir/page.tsx:20–44` ainda é shell sem entrada. | E2E atual prova ausência de terceiros e navegação limpa no C0, **não** prova que apostas nunca aparecem em requisições, URLs, logs ou storage quando C3/C4 forem implementados. | Gate obrigatório em docs/05 C3/C4/C5: sentinela individual/lote/CSV/erro, vinda de página informativa com anúncio de teste, incluindo rede de todos os destinos, URL, console, storage e logs. Não publicar garantia de privacidade como “verificada” antes disso. |
+
+### Estado dos gates de saída de C0 (docs/05 §2, C0)
+
+| Gate | Estado nesta revisão | Evidência / pendência |
+| --- | --- | --- |
+| Build, lint, typecheck, testes, formato | **Comprovado localmente** | Comandos acima, exit 0; CI do GitHub **não** foi observado executando. |
+| Scaffold, dois root layouts sem raiz comum | **Comprovado no código/build local** | `src/app/(informativo)/layout.tsx:28–40`, `(ferramentas)/layout.tsx:31–43`; não existe `src/app/layout.tsx`; build concluído. |
+| Spike D21 e CSP nonce no conferidor | **Comprovado localmente** | `src/proxy.ts:10–26`; `headers.ts:30–48, 87–96`; `tests/e2e/isolamento.spec.ts:34–125` passou mobile/desktop. Nonce na resposta final do servidor standalone local; **não** atrás do Traefik. |
+| Três classes de headers e ausência de `/api/internal/*` | **Comprovado localmente** | `headers.ts:8–15, 78–111`, `proxy.ts:10–33`, testes unitários; tabela de rotas do build contém só `/api/health`. Headers **finais** atrás do proxy pendentes. |
+| Nenhum resultado fictício; health | **Comprovado no código/build local** | `src/app/(informativo)/page.tsx:11–40` e páginas do conferidor são shells; `/api/health` em `src/app/api/health/route.ts:1–12` informa `data: not-configured`. Health **em produção/container** pendente. |
+| Privacidade sem terceiros no shell | **Comprovado localmente com escopo C0** | `tests/e2e/isolamento.spec.ts:127–147` passou para duas rotas; layout de ferramentas não importa ads/CMP/analytics. Teste sentinela real de apostas só poderá existir em C3/C4. |
+| A11y e Lighthouse | **Comprovado localmente no escopo testado** | 32 E2E incluindo axe; Lighthouse desktop 1,00/1,00 nas três URLs. Mobile Lighthouse e resposta atrás de proxy não medidos. |
+| Dependências/CI | **Parcial** | `package-lock.json`, `npm ci --ignore-scripts` no Dockerfile/CI, `basic-ftp` 6.2.6, audit produção zero e oito moderadas dev; actions por tags (C0-1) e CI remoto sem execução observada. |
+| Docker arm64, UID, rootfs, volumes, socket, limites e porta interna | **Pendente externo** | Dockerfile tem imagem com tag+digest (`:5`), `USER node` (`:43`) e standalone (`:39–50`); daemon indisponível aqui. `readOnlyRootfs`, mounts, limites e port mapping dependem de configuração Docker/Coolify ainda não verificada. |
+| Coolify/Oracle/Traefik, HTTPS, SSH, 2FA, firewall, rate limit | **Pendente externo** | Nenhum acesso/artefato de configuração de VPS/Coolify foi fornecido; não presumir aprovação. |
+| Acesso à CAIXA e XLSX a partir da VPS Oracle | **Pendente externo; gate de entrada C1 operacional** | `src/data/sources/hosts.ts:6–17` fixa hosts e não lê env, mas ainda não existe cliente HTTP/CLI; risco de bloqueio de IP datacenter/ShieldSquare não foi testado da VPS. |
+| Segredos/backup | **Parcial** | `.env.example:1–16` tem chaves vazias e nenhum segredo observado; backup externo, chave real, destino e restore são C1/C5, ainda não configurados. |
+
+### Veredito para Fase 02 local (C1–C3)
+
+**GO para iniciar a implementação local de C1–C3**, com os critérios de docs/05 mantidos como gates de cada ciclo. Os checks locais e o spike D21 passam; não encontrei achado alto que exija interromper o desenvolvimento local. **C0 operacional não está formalmente encerrado:** faltam build/execução arm64 do Docker, evidência de headers finais e rate limit atrás do Traefik, hardening Coolify/Oracle, CI remoto e acesso à CAIXA/XLSX a partir da VPS. Essas lacunas impedem aprovação de deploy e de C1 com ingestão real na VPS, mas permitem desenvolver com fixtures locais e mocks sem publicar resultados como oficiais. A decisão de fallback para IP bloqueado, a promessa de frescor D24 e a CSP/consentimento de AdSense seguem nos gates posteriores; C0-1 deve ser sanado antes de usar o CI como base de deploy automático.
+
+---
+
+**Data da primeira revisão:** 2026-11-11. **Revisão de acompanhamento:** 2026-11-11, após D21–D24 e atualizações de `docs/01`–`docs/07`. **Natureza destas seções anteriores:** revisão de projeto, sem código nem infraestrutura implantada; severidades são prioridades de risco do plano, não vulnerabilidades confirmadas. **O veredito vigente é o da revisão do código C0 acima; os pareceres anteriores ficam preservados para rastreabilidade.**
 
 ## Acompanhamento após D21–D24: veredito vigente
 
