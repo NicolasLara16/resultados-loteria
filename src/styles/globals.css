@@ -30,3 +30,21 @@ body {
   background-color: var(--semantic-bg);
   color: var(--semantic-text);
 }
+
+/* Pulsar único de destaque de acerto (Ball hit, docs/10 §3.1); o bloco
+ * prefers-reduced-motion acima reduz a duração a 0,01ms automaticamente. */
+@keyframes pulse-once {
+  0% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.15);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@utility animate-pulse-once {
+  animation: pulse-once 600ms ease-out 1;
+}

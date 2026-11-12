@@ -19,6 +19,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
+# CLI de ingestão (docs/09 §4.1, D26): scripts/ingest.ts → dist/cli (CommonJS).
+RUN npm run build:cli
 
 # ---------- runner: mínimo, não-root ----------
 FROM ${NODE_IMAGE} AS runner
@@ -39,6 +41,11 @@ RUN mkdir -p /app/data /app/.next/cache \
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
+# CLI de ingestão (D22/D26): executada pela tarefa agendada dentro deste container
+# como `node dist/cli/scripts/ingest.js <comando> --lottery=megasena`. O zod vai
+# explícito porque o standalone só traça o que o servidor Next importa.
+COPY --from=build --chown=node:node /app/dist/cli ./dist/cli
+COPY --from=build --chown=node:node /app/node_modules/zod ./node_modules/zod
 
 USER node
 # Porta interna do container; NÃO publicar no host (só a rede do proxy, M5).

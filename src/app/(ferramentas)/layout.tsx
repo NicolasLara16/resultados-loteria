@@ -25,6 +25,7 @@ const inter = Inter({
  * fora sempre por <a href> (documento completo), nunca next/link/router.
  */
 export const metadata: Metadata = {
+  metadataBase: process.env.SITE_URL ? new URL(process.env.SITE_URL) : undefined,
   title: { default: 'Conferir apostas', template: '%s | Portal de Loterias' },
 };
 

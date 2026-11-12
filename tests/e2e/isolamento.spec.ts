@@ -1,4 +1,4 @@
-﻿import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 /**
  * SPIKE de isolamento D21 (docs/00 D21, docs/05 C0): toda entrada no
@@ -114,7 +114,10 @@ test.describe('Isolamento D21: conferidor sempre em documento novo', () => {
     await marcarDocumento(page);
     const cta = page.locator('main a', { hasText: 'Conferir apostas da' }).first();
     await Promise.all([page.waitForURL('/mega-sena/conferir'), cta.click()]);
-    const linkVolta = page.locator('main a', { hasText: 'Voltar para Mega-Sena' });
+    // Volta pelo link do header (D21: <a href>, documento completo).
+    const linkVolta = page.locator('nav[aria-label="Navegação principal"] a', {
+      hasText: 'Mega-Sena',
+    });
     await Promise.all([page.waitForURL('/mega-sena'), linkVolta.click()]);
     const novoDocumento = await page.evaluate(
       (p) => (window as unknown as Record<string, unknown>)[p] === undefined,

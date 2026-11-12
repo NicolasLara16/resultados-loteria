@@ -20,11 +20,28 @@ describe('registry (C0: metadados de rota/tema)', () => {
     expect(enabled[0]?.seo.title).toBe('Mega-Sena');
   });
 
-  it('nenhum módulo tem rules/schema/adapt ainda (regras chegam no C1)', () => {
+  it('nenhuma regra de aposta fora da Mega-Sena (C1 em curso)', () => {
+    // Fase 02 (C1/L2-L3): a Mega-Sena já é um módulo completo; este teste
+    // documenta o estado e o próximo teste valida a invariante R4.
     for (const lottery of listAll()) {
+      if (lottery.id === 'megasena') continue;
       expect(lottery.rules).toBeUndefined();
       expect(lottery.schema).toBeUndefined();
       expect(lottery.adapt).toBeUndefined();
+    }
+  });
+
+  it('R4 (docs/12 §3): enabled ⇒ bloco de dados completo (D32) e rules.id === id', () => {
+    for (const lottery of listAll()) {
+      if (!lottery.enabled) continue;
+      expect(lottery.rules).toBeDefined();
+      expect(lottery.schema).toBeDefined();
+      expect(lottery.adapt).toBeDefined();
+      expect(lottery.adaptCommunity).toBeDefined();
+      expect(lottery.drawSchema).toBeDefined();
+      expect(lottery.snapshotSchema).toBeDefined();
+      expect(lottery.assertConsistency).toBeDefined();
+      expect(lottery.rules?.id).toBe(lottery.id);
     }
   });
 
@@ -75,14 +92,7 @@ describe('registry (C0: metadados de rota/tema)', () => {
     }
   });
 
-  // R4 (pendente do C1): quando um módulo estiver enabled, ele DEVE ter
-  // rules, schema e adapt presentes e rules.id === id.
-  // Motivo do TODO: no C0 a Mega-Sena está enabled com SOMENTE metadados de
-  // rota (exigido pelo E2E de /mega-sena/conferir); rules/schema/adapt chegam
-  // no C1 (docs/05), quando a conferência for implementada. Guarda de tipo
-  // completa em types.ts (LotteryModule) + este teste:
-  it.todo(
-    'C1: enabled => rules, schema e adapt presentes e rules.id === id ' +
-      '(bloqueado: no C0 a Mega-Sena é enabled só com metadados de rota)',
-  );
+  // R4: era `it.todo` no C0 (Mega-Sena enabled só com metadados de rota).
+  // Na Fase 02 (L2-L3) a Mega-Sena virou módulo COMPLETO, então a invariante
+  // é testada de verdade logo acima ("R4 (docs/09 §0)").
 });

@@ -1,0 +1,23 @@
+{
+  // CLI de ingestão (docs/09 §4.1, D26). Compila scripts/ingest.ts e o código que ele
+  // alcança (src/lotteries, src/data sem service.ts) para CommonJS em dist/cli/.
+  // Regras: só imports relativos (sem "@/"), sem "server-only", sem Next/React (lint).
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "jsx": "preserve",
+    "noEmit": false,
+    "incremental": false,
+    "sourceMap": false,
+    "declaration": false,
+    "rootDir": ".",
+    "outDir": "dist/cli",
+    "paths": {},
+    "plugins": []
+  },
+  "include": ["scripts/**/*.ts"],
+  "exclude": ["node_modules", "dist", "**/*.test.ts", "**/__tests__/**"]
+}

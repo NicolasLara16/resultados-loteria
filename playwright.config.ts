@@ -1,10 +1,22 @@
 import { defineConfig, devices } from '@playwright/test';
+import { join } from 'node:path';
 
 /**
- * E2E (spike de isolamento D21, teste sentinela A2, a11y): specs chegam na etapa 2.
- * Roda contra o build de produção (`next start`), nunca contra dados fictícios.
+ * E2E (spike de isolamento D21, teste sentinela A2, a11y, Fases B/C). Roda
+ * contra o build de produção (`next start`), nunca contra dados fictícios.
+ *
+ * Dados (decisão B1): o globalSetup (tests/e2e/global-setup.ts) gera um
+ * snapshot REAL em .data-e2e/ via buildE2eSnapshot() — mesmo store de
+ * produção, fixtures oficiais 3080–3084 (docs/09 §8) — e o webServer sobe com
+ * DATA_DIR ABSOLUTO apontando para .data-e2e, exercitando a MESMA leitura
+ * verificada (sha256+schema+consistência) da produção. IMPORTANTE: o
+ * `next build` do E2E também roda com DATA_DIR apontando para .data-e2e
+ * (snapshot gerado antes), para que o prerender do ISR contenha os mesmos
+ * dados reais do runtime — caches de ISR são persistentes entre execuções.
+ * Estados ok/stale dependem do relógio; os specs aceitam ambos.
  */
 export default defineConfig({
+  globalSetup: 'tests/e2e/global-setup.ts',
   testDir: 'tests/e2e',
   fullyParallel: true,
   // Spike C0: servidor Next único (node .next/standalone/server.js) atende os
@@ -31,6 +43,11 @@ export default defineConfig({
     url: 'http://127.0.0.1:3000/api/health',
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
-    env: { HOSTNAME: '127.0.0.1' },
+    env: {
+      HOSTNAME: '127.0.0.1',
+      // Caminho ABSOLUTO: o standalone não troca de cwd, mas evita qualquer
+      // ambiguidade de resolução relativa entre build e runtime (B1).
+      DATA_DIR: join(process.cwd(), '.data-e2e'),
+    },
   },
 });

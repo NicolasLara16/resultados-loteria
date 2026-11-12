@@ -1,17 +1,199 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
-/**
- * Página de um concurso (ISR, D24: 600 s).
- * C0: nenhuma modalidade está habilitada ainda (o registry chega na etapa 2),
- * então toda modalidade responde 404. Nenhum dado de loteria é exibido.
- */
-export const dynamicParams = true;
-export const revalidate = 600;
+import { Badge } from '@/components/ui/Badge';
+import { Card } from '@/components/ui/Card';
+import { Container } from '@/components/layout/Container';
+import { ContestNav } from '@/components/lottery/ContestNav';
+import { DrawNumbers } from '@/components/lottery/DrawNumbers';
+import { FallbackWarning } from '@/components/lottery/FallbackWarning';
+import { JsonLd } from '@/components/lottery/JsonLd';
+import { PrizeTable } from '@/components/lottery/PrizeTable';
+import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
+import { formatDateBR } from '@/components/lottery/format';
+import { breadcrumbJsonLd, eventJsonLd } from '@/components/lottery/structured-data';
 
-export function generateStaticParams() {
-  return [];
+import { getLottery } from '@/lotteries/core/registry';
+import { getDrawService } from '@/lib/ui/draw-service';
+
+export const revalidate = 600; // D24
+export const dynamicParams = true;
+
+const BASE_URL = process.env.SITE_URL ?? '';
+const LIMITE_PRE_RENDER = 50; // docs/00 §3.2: os ~50 mais recentes
+
+interface PageProps {
+  params: Promise<{ loteria: string; numero: string }>;
 }
 
-export default function ConcursoPage() {
-  notFound();
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { loteria, numero } = await params;
+  const lottery = getLottery(loteria);
+  if (!lottery || !/^[1-9][0-9]{0,5}$/.test(numero)) {
+    return { title: 'Página não encontrada' };
+  }
+  const contest = Number(numero);
+  const estado = await getDrawService().getByNumber(lottery.id, contest);
+  if (estado.state === 'unavailable') {
+    // docs/10 §4: indisponível é 200 com noindex (nunca 404).
+    return {
+      title: `Resultado ${lottery.name} ${contest}`,
+      robots: { index: false, follow: true },
+    };
+  }
+  if (estado.state === 'not-found') {
+    return { title: 'Página não encontrada' };
+  }
+  const statusSuffix = estado.data.status === 'parcial' ? ' (rateio em apuração)' : '';
+  return {
+    title: `Resultado ${lottery.name} ${contest}: dezenas sorteadas e premiação${statusSuffix}`,
+    description: `Confira o resultado do concurso ${contest} da ${lottery.name} sorteado pela CAIXA: dezenas, ganhadores e prêmios.`,
+    alternates: { canonical: `/${lottery.slug}/concurso/${contest}` },
+  };
+}
+
+export async function generateStaticParams({ params }: { params: { loteria: string } }) {
+  const { loteria } = await Promise.resolve(params);
+  const lottery = getLottery(loteria);
+  if (!lottery) return [];
+  const recentes = await getDrawService().recentContests(lottery.id, LIMITE_PRE_RENDER);
+  return recentes.map((n) => ({ numero: String(n) }));
+}
+
+/**
+ * Página perene do concurso (docs/10 §2, Tela 3): imutável após homologação.
+ * `not-found` → 404 real; `unavailable` → 200 noindex (P10).
+ */
+export default async function ConcursoPage({ params }: PageProps) {
+  const { loteria, numero } = await params;
+  const lottery = getLottery(loteria);
+  if (!lottery || !/^[1-9][0-9]{0,5}$/.test(numero)) notFound();
+
+  const contest = Number(numero);
+  const estado = await getDrawService().getByNumber(lottery.id, contest);
+  if (estado.state === 'not-found') notFound();
+
+  return (
+    <Container className="py-8 sm:py-12">
+      <JsonLd
+        data={[
+          breadcrumbJsonLd(BASE_URL, [
+            { name: 'Início', path: '/' },
+            { name: lottery.name, path: `/${lottery.slug}` },
+            { name: `Concurso ${contest}`, path: `/${lottery.slug}/concurso/${contest}` },
+          ]),
+          // Event só quando o concurso existe e há dados reais (docs/10 §6.3).
+          ...(estado.state === 'ok' || estado.state === 'stale'
+            ? [
+                eventJsonLd(BASE_URL, {
+                  name: `${lottery.name} · concurso ${contest}`,
+                  drawDate: estado.data.drawDate,
+                  location:
+                    [estado.data.location?.city, estado.data.location?.place]
+                      .filter(Boolean)
+                      .join(' — ') || undefined,
+                }),
+              ]
+            : []),
+        ]}
+      />
+      <nav aria-label="Trilha de navegação" className="text-sm text-text-muted">
+        {/* D21: breadcrumbs usam <a href> nativo (podem aparecer em 404/entre
+            classes); a regra no-html-link-for-pages é dispensada aqui. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- D21: navegação de documento completo */}
+        <a href="/" className="underline-offset-2 hover:underline">
+          Início
+        </a>{' '}
+        /{' '}
+        <a href={`/${lottery.slug}`} className="underline-offset-2 hover:underline">
+          {lottery.name}
+        </a>{' '}
+        / <span aria-current="page">Concurso {contest}</span>
+      </nav>
+
+      {estado.state === 'unavailable' ? (
+        <div className="mt-6">
+          <UnavailableNotice reason={estado.reason} />
+        </div>
+      ) : (
+        <>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-bold sm:text-3xl">
+              {lottery.name} · concurso {estado.data.contest}
+            </h1>
+            {estado.data.status === 'parcial' && <Badge tone="neutral">Rateio em apuração</Badge>}
+            {estado.data.accumulated && <Badge tone="lottery-mega-sena">ACUMULOU</Badge>}
+          </div>
+          <p className="mt-1 text-sm text-text-muted">
+            Sorteado em {formatDateBR(estado.data.drawDate)}
+            {estado.data.location &&
+              ` · ${[estado.data.location.city, estado.data.location.place].filter(Boolean).join(' — ')}`}
+          </p>
+
+          <Card className="mt-6">
+            <h2 className="text-lg font-semibold">Dezenas sorteadas</h2>
+            <div className="mt-3">
+              <DrawNumbers
+                numbers={estado.data.numbers}
+                drawOrder={estado.data.drawOrder}
+                size="lg"
+              />
+            </div>
+          </Card>
+
+          <Card className="mt-4">
+            <h2 className="text-lg font-semibold">Premiação oficial</h2>
+            {estado.data.status === 'parcial' ? (
+              <p className="mt-2 text-sm text-text-muted">
+                Rateio em apuração pela CAIXA: os valores oficiais serão exibidos após a
+                homologação. As dezenas acima já são as sorteadas.
+              </p>
+            ) : (
+              <div className="mt-3">
+                <PrizeTable
+                  prizes={estado.data.prizes}
+                  accumulated={estado.data.accumulated}
+                  status={estado.data.status}
+                />
+              </div>
+            )}
+          </Card>
+
+          {estado.data.winnerLocations && estado.data.winnerLocations.length > 0 && (
+            <Card className="mt-4">
+              <h2 className="text-lg font-semibold">Ganhadores por cidade</h2>
+              <ul className="mt-2 space-y-1 text-sm text-text-muted">
+                {estado.data.winnerLocations.map((loc) => (
+                  <li key={`${loc.city}-${loc.uf}`}>
+                    {loc.city}/{loc.uf}: {loc.winners}{' '}
+                    {loc.winners === 1 ? 'ganhador' : 'ganhadores'}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+
+          <div className="mt-4">
+            <FallbackWarning source={estado.data.source} />
+          </div>
+
+          {/* D21: cruza root layout — recarga completa obrigatória, nunca next/link. */}
+          <p className="mt-6">
+            <a href={`/${lottery.slug}/conferir?concurso=${estado.data.contest}`}>
+              Conferir minha aposta neste concurso
+            </a>
+          </p>
+
+          <div className="mt-4">
+            <ContestNav
+              currentContest={estado.data.contest}
+              firstContest={estado.snapshot.firstContest}
+              lastContest={estado.snapshot.lastContest}
+              baseUrl={`/${lottery.slug}/concurso`}
+            />
+          </div>
+        </>
+      )}
+    </Container>
+  );
 }

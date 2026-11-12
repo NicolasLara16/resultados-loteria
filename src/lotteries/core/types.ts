@@ -48,20 +48,29 @@ export type DrawStatus = 'parcial' | 'completo';
 /** Origem e rastreabilidade do dado (P2; docs/00 §3.1 item 3). */
 export interface DrawSource {
   kind: 'caixa-oficial' | 'fallback-comunitario' | 'xlsx-oficial';
+  /** URL exata consultada (host da allowlist fixa em código, D11). */
   url: string;
-  /** ISO 8601 do momento da coleta. */
+  /** ISO 8601 COM fuso do momento da coleta (ex.: 2026-11-12T22:41:07-03:00). */
   fetchedAt: string;
   /** `true` só após reconciliação com a fonte oficial (fallback → oficial). */
   verifiedOfficial: boolean;
+  /** Hex do sha256 do corpo HTTP bruto — audita o registro sem guardar o payload (docs/09 §0). */
+  sha256?: string;
 }
 
 /** Uma faixa do rateio oficial de um concurso. */
 export interface PrizeTier {
+  /** Nº da faixa (Mega-Sena: 1 = Sena/6, 2 = Quina/5, 3 = Quadra/4). */
   tier: number;
+  /** Texto oficial da faixa ("6 acertos"). */
   description: string;
   winners: number;
-  /** Valor oficial do rateio (R$). O conferidor exibe/usa este valor (D20). */
-  prize: number;
+  /**
+   * Valor oficial do rateio em CENTAVOS INTEIROS (D27): `valorPremio × 100`
+   * no adapter (`Math.round`), formatado pela UI com BRL sobre `cents / 100`.
+   * O conferidor nunca calcula prêmio por percentual (D20).
+   */
+  prizeCents: number;
 }
 
 /**
@@ -72,7 +81,7 @@ export interface DrawResult {
   lottery: LotteryId;
   /** Nº do concurso (chave única por modalidade). */
   contest: number;
-  /** Data do sorteio em ISO 8601 (dd/MM/aaaa convertido na ingestão). */
+  /** Data do sorteio, SOMENTE a data em `YYYY-MM-DD`, sem hora nem fuso (D27). */
   drawDate: string;
   /** Concurso especial (Mega da Virada, Independência, São João...). */
   special: boolean;
@@ -92,10 +101,19 @@ export interface DrawResult {
   prizes: PrizeTier[];
   /** Concurso acumulou (primeira faixa). */
   accumulated: boolean;
-  /** Valor estimado oficial do próximo concurso, quando informado. */
-  nextEstimate?: number;
-  /** Data anunciada do próximo sorteio (ISO 8601) — guia o polling (D17). */
+  /** Nº anunciado do próximo concurso (`numeroConcursoProximo`, docs/09 §0). */
+  nextContest?: number;
+  /** Data anunciada do próximo sorteio, `YYYY-MM-DD` — guia o polling (D17). */
   nextDrawDate?: string;
+  /** Estimativa oficial do próximo concurso, em CENTAVOS inteiros (D27). */
+  nextEstimateCents?: number;
+  /** Local do sorteio (`localSorteio`/`nomeMunicipioUFSorteio`, docs/09 §0). */
+  location?: { place?: string; city?: string };
+  /**
+   * Cidades/UF ganhadoras (`listaMunicipioUFGanhadores`). Opcional: concursos
+   * antigos podem não ter o dado (docs/09 §0).
+   */
+  winnerLocations?: { city: string; uf: string; winners: number }[];
   status: DrawStatus;
   source: DrawSource;
 }
@@ -124,33 +142,70 @@ export interface ValidationError {
   message: string;
 }
 
-/** Uma faixa premiável: quantos acertos (e extras) premiam. */
-export interface TierRule {
+/**
+ * Faixa premiável (docs/12 §1, D31): união `hits` (acertos de dezenas) e
+ * `extra` (Time do Coração / Mês da Sorte). `tier` = `faixa` do
+ * `listaRateioPremio` oficial (P16: fixado por fixture).
+ */
+export type TierRule =
+  | {
+      kind: 'hits';
+      tier: number;
+      /** Acertos de dezenas que premiam (Lotomania tem a faixa 0). */
+      hits: number;
+      /** Dupla Sena: sorteio da faixa. */
+      draw?: 1 | 2;
+      /** +Milionária: acertos de trevo aceitos na faixa (ex.: [2], [1], [0, 1]). */
+      trevos?: readonly (0 | 1 | 2)[];
+      /** Rótulo pt-BR estático da UI ("15 acertos", "Quina", "5 + 2 trevos"). */
+      label: string;
+    }
+  | { kind: 'extra'; tier: number; label: string };
+
+/** Um prêmio por faixa no resultado da conferência (docs/12 §1). */
+export interface TierWin {
   tier: number;
-  /** Nº de dezenas acertadas que premia. Lotomania tem a faixa `hits: 0`. */
-  hits: number;
-  /** +Milionária: trevos exigidos na faixa (`'any<2'` = 1 ou nenhum trevo). */
-  trevos?: number | 'any<2';
-  /** Dupla Sena: faixa válida para o 1º e/ou 2º sorteio. */
+  kind: 'hits' | 'extra';
+  /** Acertos da faixa; `null` na faixa de extra. */
+  hits: number | null;
+  /** Dupla Sena: sorteio da faixa. */
   draw?: 1 | 2;
-  /** Faixa exclusiva do extra (Time do Coração, Mês da Sorte). */
-  extraOnly?: boolean;
+  /** +Milionária: trevos aceitos na faixa. */
+  trevos?: readonly number[];
+  label: string;
+  /** Nº de prêmios da faixa (analítico D14; extra: `games` quando acerta, D33). */
+  count: number;
+  /** `prizeCents` oficial da faixa; `null` se em apuração (D9/D20). */
+  unitPrizeCents: number | null;
 }
 
-/** Resultado da conferência de UMA aposta contra UM concurso (analítica, D14). */
+/**
+ * Resultado da conferência de UMA aposta contra UM concurso (analítica, D14).
+ * Formato da Fase 02 (docs/09 §5.2) estendido para as 8 modalidades
+ * (docs/12 §1): a UI destaca dezenas/trevos acertados e distingue rateio
+ * oficial de "em apuração".
+ */
 export interface CheckOutcome {
-  /** Nº de jogos simples equivalentes: C(número de dezenas marcadas, pick). */
+  /** Nº de jogos simples equivalentes: C(n, g) × C(t, 2) na +Milionária; 1 na Lotomania/Timemania. */
   games: number;
-  /** Acertos de dezenas (por sorteio; Dupla Sena detalha em `perDraw`). */
+  /** Acertos de dezenas no 1º (ou único) sorteio. */
   hits: number;
-  /** Dupla Sena: acertos por sorteio. */
-  perDraw?: { draw: 1 | 2; hits: number }[];
+  /** Dezenas acertadas no 1º (ou único) sorteio, ordem crescente (destaque na UI). */
+  matchedNumbers: number[];
+  /** TODAS as faixas, na ordem de `prizeTiers` (count pode ser 0). */
+  wins: TierWin[];
+  /** `'em-apuracao'` quando `draw.status = 'parcial'` (D9). */
+  prizeStatus: 'oficial' | 'em-apuracao';
+  /** `Σ count × unitPrizeCents`; `null` se em apuração. Estimativa com aviso (D9). */
+  estimatedTotalCents: number | null;
+  /** Dupla Sena: SEMPRE os 2 sorteios (hits + matchedNumbers de cada). */
+  perDraw?: { draw: 1 | 2; hits: number; matchedNumbers: number[] }[];
   /** +Milionária: trevos acertados (0–2). */
   hitsTrevos?: number;
-  /** Timemania/Dia de Sorte: acertou o extra (time/mês)? */
+  /** +Milionária: trevos acertados, ordem crescente. */
+  matchedTrevos?: number[];
+  /** Timemania/Dia de Sorte: acertou o extra (time/mês)? (D33). */
   hitExtra?: boolean;
-  /** Nº de prêmios por faixa (soma sobre os jogos simples equivalentes, D14). */
-  wins: { tier: number; count: number; unitPrize?: number }[];
 }
 
 /**
@@ -180,10 +235,15 @@ export interface LotteryRules {
     max: number;
     universe: { min: number; max: number };
   };
-  /** Faixas premiadas (docs/07 §13: tabela por modalidade). */
+  /** Faixas premiadas (docs/12 §1: união hits/extra, com label). */
   prizeTiers: TierRule[];
   /** Preço por jogo simples, com validade e fonte (preços mudam; D20). */
   price: { value: number; validFrom: string; sourceUrl: string };
+  /**
+   * +Milionária: pares (dezenas, trevos) permitidos (P17).
+   * Ausente = todas as combinações são permitidas.
+   */
+  allowedCombos?: readonly { numbers: number; trevos: number }[];
   /** Valida a aposta: quantidade, duplicatas, faixa do universo e extra. */
   validate(bet: Bet): { valid: true } | { valid: false; errors: ValidationError[] };
   /**
@@ -206,12 +266,14 @@ export interface LotteryTheme {
 
 /**
  * Módulo de uma modalidade = metadados de rota/tema (C0) + contrato completo
- * de regras (C1). Um único tipo (fusão acordada com o adm-eng):
+ * de regras e dados (C1/Fase 02; docs/12 §3, D32). Um único tipo:
  *
  * - C0: APENAS metadados de rota/tema (`id`, `slug`, `name`, `enabled`,
  *   `theme`) e `seo`. Nenhuma regra de aposta e nenhum dado de concurso.
- * - C1+: `rules`, `schema` e `adapt` tornam-se obrigatórios; quando presentes,
- *   vale a invariante `rules.id === id`.
+ * - R4 / docs/12 §3 (R4 estendido): para módulos `enabled`, `rules`,
+ *   `schema`, `adapt`, `adaptCommunity`, `drawSchema`, `snapshotSchema` e
+ *   `assertConsistency` são OBRIGATÓRIOS, com `rules.id === id` e
+ *   `DrawSchema.lottery === id`, verificado por teste do registry.
  */
 export interface LotteryModule {
   /** Id canônico da modalidade (= slugs da API da CAIXA; igual a `rules.id`). */
@@ -220,16 +282,28 @@ export interface LotteryModule {
   slug: LotterySlug;
   /** Nome de exibição. */
   name: string;
-  /** Modalidade habilitada para navegação/rotas (listEnabled). */
+  /** Modalidade habilitada para navegação/rotas (listEnabled; D34). */
   enabled: boolean;
   /** Metadados visuais (docs/00 D6). */
   theme: LotteryTheme;
   /** Metadados de SEO (título/descrição usados por `generateMetadata`). */
   seo: { title: string; description: string };
-  /** Regras de aposta/conferência — opcional ATÉ o C1 (docs/07 §13). */
+  /** Regras de aposta/conferência — opcional ATÉ o C1 (docs/12 §2). */
   rules?: LotteryRules;
   /** Validação do payload oficial antes do adapter (docs/00 §5). */
   schema?: PayloadSchema;
-  /** Payload bruto da CAIXA → DrawResult normalizado (D13: ints, datas ISO). */
+  /** Payload bruto da CAIXA → DrawResult normalizado (D13: ints; D27: datas YYYY-MM-DD, centavos). */
   adapt?(raw: unknown, source: DrawResult['source']): DrawResult;
+  /** Fallback loteriascaixa-api (formato próprio; docs/12 §3, D32). */
+  adaptCommunity?(
+    raw: unknown,
+    source: DrawResult['source'],
+    opts?: { nowIso?: string },
+  ): DrawResult;
+  /** Snapshot: validação do `Draw` na leitura (D23; docs/12 §3). */
+  drawSchema?: PayloadSchema;
+  /** Snapshot: validação do `draws.json` completo (docs/12 §3). */
+  snapshotSchema?: PayloadSchema;
+  /** Consistência do `Draw` isolado (docs/12 §4; regras por modalidade). */
+  assertConsistency?(draw: DrawResult, nowIso: string): void;
 }

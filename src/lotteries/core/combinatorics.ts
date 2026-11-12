@@ -11,10 +11,13 @@
  *   maiores use `combinationsBig` (ex.: `C(100, 50)` ≈ 1,009 × 10²⁹).
  * - `winCounts` é o cálculo analítico de prêmios de aposta múltipla (D14):
  *   aposta de `n` dezenas com `k` acertos rende, na faixa de `h` acertos,
- *   `C(k, h) × C(n−k, d−h)` prêmios, com `d` = tamanho do sorteio.
- *   NÃO expande jogos em runtime; a expansão (`expandBet`) é oráculo de teste
- *   e fica fora do runtime (D14).
+ *   `C(k, h) × C(n−k, g−h)` prêmios, com `g` = tamanho do jogo simples
+ *   (`rules.pick.min`) — NÃO o tamanho do sorteio (R1). NÃO expande jogos em
+ *   runtime; a expansão (`expandBet`) é oráculo de teste e fica fora do
+ *   runtime (D14).
  */
+
+import type { Bet, LotteryRules } from './types';
 
 /** C(n, k) exato em BigInt. */
 export function combinationsBig(n: number, k: number): bigint {
@@ -114,4 +117,55 @@ export function winCounts(
     }
     return { hits: h, count: Number(count) };
   });
+}
+
+/**
+ * Oráculo de teste (D14): expande uma aposta numérica em TODOS os jogos
+ * simples de `pick.min` dezenas, em ordem lexicográfica das dezenas
+ * (crescente). NÃO é usado em runtime — serve só para os testes de
+ * propriedade conferirem o cálculo analítico de `winCounts`.
+ *
+ * Usa apenas `bet.numbers` (sem mutar a entrada). Aposta com `columns`
+ * (Super Sete) não é expansível por dezenas: falha fechada.
+ */
+export function expandBet(bet: Bet, rules: LotteryRules): Bet[] {
+  if (bet.columns !== undefined) {
+    throw new RangeError('expandBet: expansão por colunas (Super Sete) não suportada no oráculo');
+  }
+  const picked = [...bet.numbers].sort((a, b) => a - b);
+  const k = rules.pick.min;
+  if (picked.length < k) {
+    throw new RangeError(`expandBet: aposta com ${picked.length} dezenas < pick.min (${k})`);
+  }
+  const games: Bet[] = [];
+  const indices = Array.from({ length: k }, (_, i) => i);
+  const at = (index: number): number => {
+    const value = picked[index];
+    if (value === undefined) {
+      throw new RangeError('expandBet: índice fora da aposta (bug interno do oráculo)');
+    }
+    return value;
+  };
+  while (true) {
+    games.push({ numbers: indices.map(at) });
+    // Próxima combinação em ordem lexicográfica de índices.
+    let i = k - 1;
+    while (i >= 0 && indices[i] === picked.length - k + i) {
+      i -= 1;
+    }
+    if (i < 0) break;
+    const current = indices[i];
+    if (current === undefined) {
+      throw new RangeError('expandBet: índice fora da aposta (bug interno do oráculo)');
+    }
+    indices[i] = current + 1;
+    for (let j = i + 1; j < k; j++) {
+      const prev = indices[j - 1];
+      if (prev === undefined) {
+        throw new RangeError('expandBet: índice fora da aposta (bug interno do oráculo)');
+      }
+      indices[j] = prev + 1;
+    }
+  }
+  return games;
 }

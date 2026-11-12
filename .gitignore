@@ -13,9 +13,18 @@ next-env.d.ts
 playwright-report/
 test-results/
 .lighthouseci/
+.data-e2e/
+tests/e2e/gen-snapshot.txt
 
 # dados (volume em produção, D16) e segredos
 data/
 .env
 .env.*
 !.env.example
+
+# CLI compilada (docs/09 §4.1) e dados locais de desenvolvimento
+dist/
+.data/
+.gate.lock
+.data-e2e/
+.tmpdebug/

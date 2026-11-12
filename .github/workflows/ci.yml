@@ -41,5 +41,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # CLI de ingestão (docs/09 §4.1, D26): o mesmo build da imagem.
+      - run: npm run build:cli
       # Gate de Lighthouse do aceite do C0 (lighthouserc.json: Perf >= 0.95, A11y = 1).
       - run: npm run test:lighthouse

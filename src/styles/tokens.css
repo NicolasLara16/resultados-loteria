@@ -20,6 +20,7 @@
   --semantic-success: #15803d; /* Green 700 (AA sobre branco) */
   --semantic-warning: #b45309; /* Amber 700 */
   --semantic-danger: #b91c1c; /* Red 700 */
+  --semantic-on-success: #ffffff; /* texto sobre bg-success (claro) */
 
   /* Ação/CTA: verde da identidade ESCURECIDO para AA real em texto pequeno
      (branco sobre Emerald 600 = ~3,8:1, reprovado no axe; docs/02 §4.2
@@ -57,6 +58,7 @@
     --semantic-success: #4ade80; /* Green 400 — AA sobre Slate 800 */
     --semantic-warning: #fbbf24; /* Amber 400 */
     --semantic-danger: #f87171; /* Red 400 */
+    --semantic-on-success: #0f172a; /* texto sobre bg-success (escuro) */
 
     --semantic-action: #10b981; /* Emerald 500 — ~6,7:1 com Slate 900 */
     --semantic-on-action: #0f172a; /* Slate 900 */
@@ -91,6 +93,7 @@
   --color-surface-muted: var(--semantic-surface-muted);
 
   --color-success: var(--semantic-success);
+  --color-on-success: var(--semantic-on-success);
   --color-warning: var(--semantic-warning);
   --color-danger: var(--semantic-danger);
 

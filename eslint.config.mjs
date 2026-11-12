@@ -44,6 +44,44 @@ const ADS_PATTERNS = [
   '**/components/ads/*',
 ];
 
+/**
+ * Código alcançável pela CLI de ingestão (docs/09 §2.1/§4.1, D26): compilado por
+ * tsconfig.cli.json para CommonJS, então NÃO pode usar o alias "@/" (tsc não o
+ * reescreve) nem "server-only" (lança fora do Next).
+ */
+const CLI_IMPORT_PATTERNS = [
+  {
+    group: ['@/*'],
+    message: 'D26: código da CLI usa só imports relativos (sem o alias "@/").',
+  },
+];
+const CLI_IMPORT_PATHS = [
+  {
+    name: 'server-only',
+    message: 'D26: "server-only" lança fora do Next; só src/data/service.ts pode usá-lo.',
+  },
+];
+
+/** docs/09 §2.1: Client Components nunca importam a camada de dados do servidor. */
+const CLIENT_DATA_RULE = {
+  selector:
+    "Program:has(> ExpressionStatement[directive='use client']) ImportDeclaration[source.value=/(^@.data([^a-z0-9_-]|$))|(^[.].*[^a-z0-9_-]data([^a-z0-9_-]|$))/]",
+  message: 'docs/09 §2.1: Client Components não importam src/data (camada só do servidor).',
+};
+
+/**
+ * docs/00 §3.3 + revisão do L3: o Client Component do conferidor importa SÓ as
+ * regras puras (`lotteries/<mod>/rules`). O registry, o índice do módulo, o
+ * schema e o adapter arrastam zod e a ingestão para o bundle do navegador.
+ * docs/12 §4.1 (D32): idem para as fábricas Zod `core/caixa-schema` e `core/adapt-common`.
+ */
+const CLIENT_LOTTERY_SERVER_RULE = {
+  selector:
+    "Program:has(> ExpressionStatement[directive='use client']) ImportDeclaration[importKind!='type'][source.value=/lotteries.core.registry$|lotteries.[a-z-]+(.index)?$|lotteries.[a-z-]+.(schema|adapter)$|lotteries.core.(caixa-schema|adapt-common)$/]",
+  message:
+    'docs/00 §3.3: Client Components importam só lotteries/<mod>/rules (nunca registry, índice do módulo, schema ou adapter).',
+};
+
 const config = [
   {
     ignores: [
@@ -56,6 +94,8 @@ const config = [
       'playwright-report/**',
       'test-results/**',
       'next-env.d.ts',
+      'dist/**',
+      '.data/**',
     ],
   },
   ...nextCoreWebVitals,
@@ -71,7 +111,14 @@ const config = [
   // D21 — navegação para o conferidor sempre por documento completo (todo o código).
   {
     files: ['src/**/*.{ts,tsx}'],
-    rules: { 'no-restricted-syntax': ['error', ...d21NavigationRules] },
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...d21NavigationRules,
+        CLIENT_DATA_RULE,
+        CLIENT_LOTTERY_SERVER_RULE,
+      ],
+    },
   },
 
   // D21 — root layout (ferramentas) e conferidor: zero terceiros e nada de next/link.
@@ -133,8 +180,27 @@ const config = [
           policies: [
             {
               from: { element: { types: ['app-ferramentas', 'conferidor'] } },
-              disallow: { to: { element: { types: ['ads', 'data'] } } },
-              message: 'D21: o conferidor não importa anúncios nem a camada de dados do servidor.',
+              disallow: { to: { element: { type: 'ads' } } },
+              message: 'D21: o conferidor não importa anúncios.',
+            },
+            {
+              // O page.tsx (Server Component) de (ferramentas) lê o Draw via
+              // src/data/service (SSR, docs/09 §6); o Client Component do
+              // conferidor (components/conferidor) nunca importa a camada de dados.
+              from: { element: { type: 'conferidor' } },
+              disallow: { to: { element: { type: 'data' } } },
+              message: 'docs/09 §2.1: o conferidor (cliente) não importa src/data.',
+            },
+            {
+              from: { element: { type: 'data' } },
+              disallow: {
+                to: {
+                  element: {
+                    types: ['ads', 'conferidor', 'app-ferramentas', 'app-informativo', 'app-api'],
+                  },
+                },
+              },
+              message: 'docs/09 §2.1: src/data não depende de app/UI.',
             },
             {
               from: { element: { type: 'lotteries' } },
@@ -167,11 +233,35 @@ const config = [
       'no-restricted-imports': [
         'error',
         {
+          paths: CLI_IMPORT_PATHS,
           patterns: [
             {
               group: ['next', 'next/*', 'react', 'react-dom'],
               message: 'docs/06: src/lotteries não depende de Next/React.',
             },
+            ...CLI_IMPORT_PATTERNS,
+          ],
+        },
+      ],
+    },
+  },
+
+  // D26: código da CLI (scripts/ e src/data, exceto o service do Next) — sem "@/",
+  // sem "server-only" e sem Next/React.
+  {
+    files: ['scripts/**/*.ts', 'src/data/**/*.ts'],
+    ignores: ['src/data/service.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: CLI_IMPORT_PATHS,
+          patterns: [
+            {
+              group: ['next', 'next/*', 'react', 'react-dom'],
+              message: 'D26: o código da CLI não depende de Next/React.',
+            },
+            ...CLI_IMPORT_PATTERNS,
           ],
         },
       ],

@@ -1,0 +1,144 @@
+/**
+ * CLI de ingestão (docs/09 §4, D22/D26): ÚNICO caminho de ingestão, sem
+ * endpoint HTTP. Execução agendada (Coolify): `node dist/cli/scripts/ingest.js
+ * <comando> --lottery=megasena`. Local: `npm run ingest -- <comando> --`.
+ *
+ * Comandos: auto | latest | contest | backfill | refresh-partial | reconcile | verify
+ * Flags:    --lottery=<id> (allowlist, obrigatória) · --dry-run ·
+ *           --data-dir=<abs> (default $DATA_DIR) · --now=<ISO> (só teste) ·
+ *           --number=N (contest) · --from-api --start=A --end=B (backfill)
+ *
+ * Códigos de saída (docs/09 §4.5): 0 ok · 2 fontes falharam · 3 payload
+ * rejeitado/dado oficial alterado · 4 snapshot corrompido · 5 lock ocupado ·
+ * 64 uso inválido. stdout: uma linha JSON por evento; a última é
+ * `ingest.summary`.
+ */
+
+import {
+  EXIT_PAYLOAD_REJECTED,
+  EXIT_SNAPSHOT_CORRUPT,
+  EXIT_USAGE,
+  runAuto,
+  runBackfill,
+  runContest,
+  runLatest,
+  runReconcile,
+  runRefreshPartial,
+  runVerify,
+  type CliOptions,
+} from '../src/data/ingest/run';
+import type { LotteryId } from '../src/lotteries/core/types';
+
+const ALLOWED_LOTTERIES: ReadonlySet<string> = new Set(['megasena']);
+
+function failUsage(message: string): number {
+  process.stderr.write(
+    `${JSON.stringify({
+      ts: new Date().toISOString(),
+      level: 'error',
+      event: 'ingest.usage',
+      message,
+    })}\n`,
+  );
+  return EXIT_USAGE;
+}
+
+function parseArgs(argv: readonly string[]): {
+  command: string;
+  flags: Map<string, string | boolean>;
+} {
+  const [command = '', ...rest] = argv;
+  const flags = new Map<string, string | boolean>();
+  for (const arg of rest) {
+    if (arg.startsWith('--')) {
+      const eq = arg.indexOf('=');
+      if (eq === -1) {
+        flags.set(arg.slice(2), true);
+      } else {
+        flags.set(arg.slice(2, eq), arg.slice(eq + 1));
+      }
+    }
+  }
+  return { command, flags };
+}
+
+async function main(argv: readonly string[]): Promise<number> {
+  const { command, flags } = parseArgs(argv);
+  const commands = new Set([
+    'auto',
+    'latest',
+    'contest',
+    'backfill',
+    'refresh-partial',
+    'reconcile',
+    'verify',
+  ]);
+  if (!commands.has(command)) {
+    return failUsage(`comando inválido: "${command}". Use: ${[...commands].join(' | ')}`);
+  }
+  const lotteryFlag = flags.get('lottery');
+  if (typeof lotteryFlag !== 'string' || !ALLOWED_LOTTERIES.has(lotteryFlag)) {
+    return failUsage('--lottery obrigatório e na allowlist (Fase 02: megasena)');
+  }
+  const dataDirFlag = flags.get('data-dir');
+  const envDir = process.env.DATA_DIR;
+  const dataDir = typeof dataDirFlag === 'string' ? dataDirFlag : (envDir ?? './.data');
+  const dryRun = flags.get('dry-run') === true;
+  const nowFlag = flags.get('now');
+  const options: CliOptions = {
+    dataDir,
+    lottery: lotteryFlag as LotteryId,
+    dryRun,
+    nowIso: typeof nowFlag === 'string' ? nowFlag : undefined,
+  };
+
+  try {
+    switch (command) {
+      case 'auto':
+        return await runAuto(options);
+      case 'latest':
+        return await runLatest(options);
+      case 'contest': {
+        const numberFlag = flags.get('number');
+        const contest = typeof numberFlag === 'string' ? Number(numberFlag) : NaN;
+        if (!Number.isInteger(contest) || contest < 1 || contest > 999_999) {
+          return failUsage('--number=N obrigatório (1–999999) para contest');
+        }
+        return await runContest(options, contest);
+      }
+      case 'refresh-partial':
+        return await runRefreshPartial(options);
+      case 'reconcile':
+        return await runReconcile(options);
+      case 'verify':
+        return await runVerify(options);
+      case 'backfill': {
+        if (flags.get('from-api') !== true) {
+          return failUsage('backfill exige --from-api (D30: sem parser XLSX)');
+        }
+        const start = Number(flags.get('start'));
+        const end = Number(flags.get('end'));
+        if (!Number.isInteger(start) || !Number.isInteger(end)) {
+          return failUsage('backfill exige --start=A --end=B');
+        }
+        return await runBackfill(options, start, end);
+      }
+      default:
+        return failUsage(`comando inválido: "${command}"`);
+    }
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (code === 'EACCES' || code === 'EPERM') {
+      process.stderr.write(
+        `${JSON.stringify({ ts: new Date().toISOString(), level: 'error', event: 'ingest.io', message: String(err) })}\n`,
+      );
+      return EXIT_SNAPSHOT_CORRUPT;
+    }
+    process.stderr.write(
+      `${JSON.stringify({ ts: new Date().toISOString(), level: 'error', event: 'ingest.unexpected', message: String(err).slice(0, 300) })}\n`,
+    );
+    return EXIT_PAYLOAD_REJECTED;
+  }
+}
+
+process.exitCode = await main(process.argv.slice(2));

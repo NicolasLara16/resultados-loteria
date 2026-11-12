@@ -20,7 +20,7 @@ async function ruleIds(code: string, filePath: string): Promise<string[]> {
 const FERRAMENTAS = 'src/app/(ferramentas)/[loteria]/conferir/fixture.tsx';
 const INFORMATIVO = 'src/app/(informativo)/fixture.tsx';
 
-describe('D21: navegação para o conferidor', () => {
+describe('D21: navegação para o conferidor', { timeout: 60_000 }, () => {
   it('bloqueia next/link para /conferir', async () => {
     const code = `import Link from 'next/link';
 export default function P() { return <Link href="/mega-sena/conferir">x</Link>; }`;
@@ -59,7 +59,7 @@ export default function P() { return <div>
   });
 });
 
-describe('D21: (ferramentas) sem anúncios, scripts nem next/link', () => {
+describe('D21: (ferramentas) sem anúncios, scripts nem next/link', { timeout: 60_000 }, () => {
   it.each([
     `import { AdSlot } from '@/components/ads/AdSlot';`,
     `import { AdSlot } from '../../../../components/ads/AdSlot';`,

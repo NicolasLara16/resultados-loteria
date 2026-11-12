@@ -25,10 +25,18 @@ async function scan(page: import('@playwright/test').Page, path: string) {
   expect(violacoes, `Violações axe em ${path}`).toEqual([]);
 }
 
-test.describe('axe sem violações (C0)', () => {
-  const rotas = ['/', '/conferir', '/mega-sena', '/mega-sena/conferir', '/rota-inexistente-404'];
+const ROTAS_AXE = [
+  '/',
+  '/conferir',
+  '/mega-sena',
+  '/mega-sena/concurso/3084',
+  '/mega-sena/historico',
+  '/mega-sena/conferir',
+  '/rota-inexistente-404',
+];
 
-  for (const rota of rotas) {
+test.describe('axe sem violações (C0/Fase B/C)', () => {
+  for (const rota of ROTAS_AXE) {
     test(`sem violações em ${rota}`, async ({ page }) => {
       await scan(page, rota);
     });

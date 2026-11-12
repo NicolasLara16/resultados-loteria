@@ -1,0 +1,235 @@
+<title>Volante Loterias</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: seletor de jogos em cartões coloridos no topo; volante de papel com bolhas à esquerda; painel "Seu jogo" à direita (abaixo no celular). */
+:root {
+  --bg: #f3f1ec;
+  --surface: #ffffff;
+  --ink: #1d2320;
+  --muted: #5b655f;
+  --line: #d9d6cc;
+  --paper: #fffdf7;
+  --paper-line: #e7dfc9;
+  --accent: #14804a;
+  --accent-ink: #ffffff;
+  --accent-soft: #dff3e8;
+  --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12161a; --surface: #1b2026; --ink: #eef1ee; --muted: #a2aca6; --line: #323a42;
+    --paper: #20262c; --paper-line: #39424b; --accent-soft: #1d3a2c; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12161a; --surface: #1b2026; --ink: #eef1ee; --muted: #a2aca6; --line: #323a42;
+  --paper: #20262c; --paper-line: #39424b; --accent-soft: #1d3a2c; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--body); margin: 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 48px; }
+.wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: 20px; }
+header h1 { font-family: var(--display); font-weight: 800; font-size: clamp(1.6rem, 4vw, 2.4rem); margin: 0 0 4px; letter-spacing: -0.02em; text-wrap: balance; }
+header p { margin: 0; color: var(--muted); max-width: 62ch; }
+.badge { display: inline-block; font-size: .75rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; margin-bottom: 10px; }
+
+.games { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.game { --c: var(--accent); text-align: left; cursor: pointer; border: 2px solid transparent; border-radius: 14px; padding: 12px 12px 12px; background: var(--c); color: #fff; font: inherit; display: grid; gap: 6px; position: relative; min-height: 92px; }
+.game b { font-family: var(--display); font-size: 1.05rem; line-height: 1.1; }
+.game span { font-size: .78rem; opacity: .95; }
+.game .dots { display: flex; gap: 3px; flex-wrap: wrap; margin-top: 2px; }
+.game .dots i { width: 14px; height: 14px; border-radius: 50%; background: rgba(255,255,255,.92); display: block; }
+.game[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offset: 2px; }
+.game:focus-visible, button:focus-visible, .cell:focus-visible, select:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+.stage { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 860px) { .stage { grid-template-columns: minmax(0, 1fr); } }
+
+.slip { background: var(--paper); border: 2px solid var(--accent); border-radius: 16px; padding: 14px; position: relative; }
+.slip::before { content: ""; position: absolute; inset: 6px; border: 1px dashed var(--paper-line); border-radius: 11px; pointer-events: none; }
+.slip-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; position: relative; padding: 4px 6px 10px; }
+.slip-head h2 { margin: 0; font-family: var(--display); font-size: 1.35rem; color: var(--accent); }
+.slip-head small { color: var(--muted); }
+.board { display: grid; gap: 6px; position: relative; padding: 4px 2px; }
+.cell { aspect-ratio: 1; min-height: 34px; border-radius: 50%; border: 1.5px solid var(--paper-line); background: var(--surface); color: var(--ink); font: 600 .85rem var(--body); font-variant-numeric: tabular-nums; cursor: pointer; display: grid; place-items: center; padding: 0; transition: transform .08s; }
+.cell:hover { border-color: var(--accent); }
+.cell[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); transform: scale(1.04); }
+.cell.sq { border-radius: 8px; }
+.cell:disabled { opacity: .35; cursor: not-allowed; }
+.extra { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--paper-line); position: relative; display: grid; gap: 8px; }
+.extra h3 { margin: 0; font-size: .85rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.row { display: flex; gap: 6px; flex-wrap: wrap; }
+.pill { min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1.5px solid var(--paper-line); background: var(--surface); color: var(--ink); font: 600 .85rem var(--body); cursor: pointer; }
+.pill[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+select { min-height: 44px; border-radius: 10px; border: 1.5px solid var(--paper-line); background: var(--surface); color: var(--ink); font: 500 .95rem var(--body); padding: 0 10px; max-width: 100%; }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: grid; gap: 14px; }
+.panel h2 { margin: 0; font-family: var(--display); font-size: 1.2rem; }
+.balls { display: flex; flex-wrap: wrap; gap: 6px; min-height: 40px; align-content: flex-start; }
+.ball { width: 36px; height: 36px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font: 700 .85rem var(--body); font-variant-numeric: tabular-nums; }
+.ball.x { background: transparent; color: var(--ink); border: 2px solid var(--accent); }
+.empty { color: var(--muted); font-size: .92rem; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stat { background: var(--accent-soft); border-radius: 12px; padding: 10px 12px; }
+.stat small { display: block; color: var(--muted); font-size: .75rem; }
+.stat b { font: 800 1.2rem var(--display); font-variant-numeric: tabular-nums; }
+.status { font-size: .9rem; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); }
+.status.warn { background: transparent; border: 1px solid var(--line); color: var(--muted); }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.btn { min-height: 46px; border-radius: 12px; border: 1.5px solid var(--accent); background: var(--accent); color: var(--accent-ink); font: 600 .95rem var(--body); cursor: pointer; padding: 0 12px; }
+.btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+.note { font-size: .78rem; color: var(--muted); margin: 0; }
+@media (prefers-reduced-motion: reduce) { .cell { transition: none; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <span class="badge">Protótipo visual · dados de exemplo</span>
+    <h1>Monte seu jogo como no volante</h1>
+    <p>Escolha a modalidade, marque as dezenas e veja a aposta se formar. Nada é enviado a servidor: a conferência acontece no seu navegador.</p>
+  </header>
+
+  <section class="games" id="games" aria-label="Modalidades"></section>
+
+  <section class="stage">
+    <div class="slip" id="slip">
+      <div class="slip-head"><h2 id="slipTitle"></h2><small id="slipRule"></small></div>
+      <div class="board" id="board" role="group"></div>
+      <div id="extras"></div>
+    </div>
+
+    <aside class="panel" aria-live="polite">
+      <h2>Seu jogo</h2>
+      <div class="balls" id="balls"></div>
+      <div class="stats">
+        <div class="stat"><small>Dezenas marcadas</small><b id="count">0</b></div>
+        <div class="stat"><small>Valor da aposta (ilustrativo)</small><b id="price">R$ 0,00</b></div>
+      </div>
+      <div class="status warn" id="status"></div>
+      <div class="actions">
+        <button class="btn ghost" id="surp" type="button">Surpresinha</button>
+        <button class="btn ghost" id="clear" type="button">Limpar</button>
+      </div>
+      <button class="btn" id="check" type="button">Conferir com o último resultado</button>
+      <p class="note">Valores e resultado são de demonstração para avaliar o visual. Na versão real, o valor vem da tabela oficial e o resultado do concurso real.</p>
+      <div id="result"></div>
+    </aside>
+  </section>
+</div>
+
+<script>
+const G = [
+  { id:'mega', nome:'Mega-Sena', cor:'#14804a', max:60, min:6, top:20, cols:10, base:600, regra:'6 a 20 dezenas de 01 a 60', ini:1 },
+  { id:'lf', nome:'Lotofácil', cor:'#8e2fa0', max:25, min:15, top:20, cols:5, base:350, regra:'15 a 20 dezenas de 01 a 25', ini:1 },
+  { id:'quina', nome:'Quina', cor:'#2b4fb8', max:80, min:5, top:15, cols:10, base:300, regra:'5 a 15 dezenas de 01 a 80', ini:1 },
+  { id:'lm', nome:'Lotomania', cor:'#d9660b', max:100, min:50, top:50, cols:10, base:300, regra:'50 dezenas de 00 a 99', ini:0, fixo:true },
+  { id:'ds', nome:'Dupla Sena', cor:'#b3202f', max:50, min:6, top:15, cols:10, base:300, regra:'6 a 15 dezenas de 01 a 50 (dois sorteios)', ini:1 },
+  { id:'tm', nome:'Timemania', cor:'#6a8f00', max:80, min:10, top:10, cols:10, base:350, regra:'10 dezenas de 01 a 80 + time do coração', ini:1, fixo:true, extra:'time' },
+  { id:'dia', nome:'Dia de Sorte', cor:'#a9780a', max:31, min:7, top:15, cols:7, base:250, regra:'7 a 15 dezenas de 01 a 31 + mês de sorte', ini:1, extra:'mes' },
+  { id:'mm', nome:'+Milionária', cor:'#1e3a6e', max:50, min:6, top:12, cols:10, base:600, regra:'6 a 12 dezenas de 01 a 50 + 2 a 6 trevos', ini:1, extra:'trevo' }
+];
+const TIMES = ['Escolha seu time','Atlético-MG','Bahia','Botafogo','Corinthians','Cruzeiro','Flamengo','Fluminense','Grêmio','Internacional','Palmeiras','Santos','São Paulo','Vasco'];
+const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, '0');
+const brl = c => (c/100).toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
+function comb(n, k) { let r = 1; for (let i = 1; i <= k; i++) r = r * (n - k + i) / i; return Math.round(r); }
+
+let cur = G[0], sel = new Set(), extraSel = new Set(), time = 0, mes = -1;
+
+function dezenasLabel(n) { return pad(n); }
+function renderGames() {
+  $('games').innerHTML = '';
+  G.forEach(g => {
+    const b = document.createElement('button');
+    b.className = 'game'; b.type = 'button'; b.style.setProperty('--c', g.cor);
+    b.setAttribute('aria-pressed', g === cur);
+    b.innerHTML = `<b>${g.nome}</b><span>${g.regra}</span><span class="dots">${Array.from({length: 6}, () => '<i></i>').join('')}</span>`;
+    b.onclick = () => { cur = g; sel = new Set(); extraSel = new Set(); time = 0; mes = -1; $('result').innerHTML = ''; renderAll(); };
+    $('games').appendChild(b);
+  });
+}
+function renderBoard() {
+  document.documentElement.style.setProperty('--accent', cur.cor);
+  $('slipTitle').textContent = cur.nome; $('slipRule').textContent = cur.regra;
+  const bd = $('board'); bd.style.gridTemplateColumns = `repeat(${cur.cols}, minmax(0, 1fr))`;
+  bd.setAttribute('aria-label', `Dezenas da ${cur.nome}`); bd.innerHTML = '';
+  for (let i = 0; i < cur.max; i++) {
+    const n = cur.ini + i; if (n > cur.ini + cur.max - 1) break;
+    const c = document.createElement('button'); c.type = 'button'; c.className = 'cell';
+    c.textContent = pad(n); c.dataset.n = n; c.setAttribute('aria-label', `Dezena ${pad(n)}`);
+    c.onclick = () => toggle(n); bd.appendChild(c);
+  }
+  const ex = $('extras'); ex.innerHTML = '';
+  if (cur.extra) {
+    const d = document.createElement('div'); d.className = 'extra';
+    if (cur.extra === 'time') d.innerHTML = `<h3>Time do coração</h3><select id="timeSel" aria-label="Time do coração">${TIMES.map((t, i) => `<option value="${i}">${t}</option>`).join('')}</select>`;
+    if (cur.extra === 'mes') d.innerHTML = `<h3>Mês de sorte</h3><div class="row" id="mesRow">${MESES.map((m, i) => `<button type="button" class="pill" data-m="${i}" aria-pressed="false">${m.slice(0, 3)}</button>`).join('')}</div>`;
+    if (cur.extra === 'trevo') d.innerHTML = `<h3>Trevos da sorte (2 a 6)</h3><div class="row" id="trevoRow">${[1,2,3,4,5,6].map(t => `<button type="button" class="pill" data-t="${t}" aria-pressed="false">☘ ${t}</button>`).join('')}</div>`;
+    ex.appendChild(d);
+    const ts = $('timeSel'); if (ts) ts.onchange = e => { time = +e.target.value; update(); };
+    const mr = $('mesRow'); if (mr) mr.onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; mes = +b.dataset.m; update(); };
+    const tr = $('trevoRow'); if (tr) tr.onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; const t = +b.dataset.t; extraSel.has(t) ? extraSel.delete(t) : (extraSel.size < 6 && extraSel.add(t)); update(); };
+  }
+}
+function toggle(n) {
+  if (sel.has(n)) sel.delete(n); else if (sel.size < cur.top) sel.add(n);
+  update();
+}
+function extraOk() {
+  if (cur.extra === 'time') return time > 0;
+  if (cur.extra === 'mes') return mes >= 0;
+  if (cur.extra === 'trevo') return extraSel.size >= 2;
+  return true;
+}
+function price() {
+  if (cur.fixo) return cur.base;
+  const n = sel.size; if (n < cur.min) return 0;
+  const mult = cur.extra === 'trevo' ? comb(n, cur.min) * comb(extraSel.size || 2, 2) : comb(n, cur.min);
+  return mult * cur.base;
+}
+function update() {
+  const full = sel.size >= cur.top;
+  document.querySelectorAll('.cell').forEach(c => {
+    const on = sel.has(+c.dataset.n); c.setAttribute('aria-pressed', on);
+    c.disabled = full && !on;
+  });
+  document.querySelectorAll('#mesRow .pill').forEach(b => b.setAttribute('aria-pressed', +b.dataset.m === mes));
+  document.querySelectorAll('#trevoRow .pill').forEach(b => b.setAttribute('aria-pressed', extraSel.has(+b.dataset.t)));
+  const arr = [...sel].sort((a, b) => a - b);
+  let h = arr.map(n => `<span class="ball">${pad(n)}</span>`).join('');
+  if (cur.extra === 'time' && time) h += `<span class="ball x" style="width:auto;border-radius:18px;padding:0 10px">${TIMES[time]}</span>`;
+  if (cur.extra === 'mes' && mes >= 0) h += `<span class="ball x" style="width:auto;border-radius:18px;padding:0 10px">${MESES[mes]}</span>`;
+  if (cur.extra === 'trevo') h += [...extraSel].sort().map(t => `<span class="ball x">☘${t}</span>`).join('');
+  $('balls').innerHTML = h || '<span class="empty">Toque nas dezenas do volante para montar o jogo.</span>';
+  $('count').textContent = sel.size + (cur.fixo ? ` / ${cur.min}` : '');
+  $('price').textContent = brl(price());
+  const faltam = cur.min - sel.size;
+  const st = $('status'); let ok = faltam <= 0 && extraOk();
+  st.className = 'status' + (ok ? '' : ' warn');
+  st.textContent = faltam > 0 ? `Marque mais ${faltam} dezena${faltam > 1 ? 's' : ''} para um jogo válido.` : !extraOk() ? 'Complete a escolha extra da modalidade.' : full && cur.top > cur.min ? `Jogo válido. Limite de ${cur.top} dezenas atingido.` : 'Jogo válido. Pronto para conferir.';
+  $('check').disabled = !ok; $('check').style.opacity = ok ? 1 : .5;
+}
+function surp() {
+  sel = new Set(); const need = cur.min;
+  while (sel.size < need) sel.add(cur.ini + Math.floor(Math.random() * cur.max));
+  if (cur.extra === 'time') time = 1 + Math.floor(Math.random() * (TIMES.length - 1));
+  if (cur.extra === 'mes') mes = Math.floor(Math.random() * 12);
+  if (cur.extra === 'trevo') { extraSel = new Set(); while (extraSel.size < 2) extraSel.add(1 + Math.floor(Math.random() * 6)); }
+  const ts = $('timeSel'); if (ts) ts.value = time;
+  update();
+}
+function check() {
+  // Demonstração: sorteia um "resultado de exemplo" só para mostrar o visual da conferência.
+  const draw = new Set(); const q = cur.fixo && cur.id === 'lm' ? 20 : (cur.id === 'lf' ? 15 : cur.id === 'quina' ? 5 : cur.id === 'dia' ? 7 : cur.id === 'tm' ? 7 : 6);
+  while (draw.size < q) draw.add(cur.ini + Math.floor(Math.random() * cur.max));
+  const hits = [...sel].filter(n => draw.has(n));
+  $('result').innerHTML = `<div class="status"><b>${hits.length} acerto${hits.length === 1 ? '' : 's'}</b> contra um resultado de exemplo.<div class="balls" style="margin-top:8px">${[...draw].sort((a, b) => a - b).map(n => `<span class="ball ${sel.has(n) ? '' : 'x'}">${pad(n)}</span>`).join('')}</div></div>`;
+}
+function renderAll() { renderGames(); renderBoard(); update(); }
+$('surp').onclick = surp; $('clear').onclick = () => { sel = new Set(); extraSel = new Set(); time = 0; mes = -1; const ts = $('timeSel'); if (ts) ts.value = 0; $('result').innerHTML = ''; update(); };
+$('check').onclick = check;
+renderAll();
+</script>

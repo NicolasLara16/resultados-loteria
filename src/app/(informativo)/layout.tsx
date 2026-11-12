@@ -20,6 +20,7 @@ const inter = Inter({
  * anúncios do C5 (M6). Não existe app/layout.tsx comum.
  */
 export const metadata: Metadata = {
+  metadataBase: process.env.SITE_URL ? new URL(process.env.SITE_URL) : undefined,
   title: { default: 'Portal de Loterias', template: '%s | Portal de Loterias' },
   description:
     'Resultados e conferência de loterias CAIXA, gratuito, sem cadastro: a conferência roda 100% no seu navegador.',

@@ -7,9 +7,12 @@
       "url": [
         "http://127.0.0.1:3000/",
         "http://127.0.0.1:3000/conferir",
+        "http://127.0.0.1:3000/mega-sena",
+        "http://127.0.0.1:3000/mega-sena/concurso/3084",
+        "http://127.0.0.1:3000/mega-sena/historico",
         "http://127.0.0.1:3000/mega-sena/conferir"
       ],
-      "numberOfRuns": 1,
+      "numberOfRuns": 2,
       "settings": {
         "preset": "desktop"
       }

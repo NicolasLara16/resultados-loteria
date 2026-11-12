@@ -4,7 +4,12 @@ import { connection } from 'next/server';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 
-export const metadata: Metadata = { title: 'Conferir apostas' };
+export const metadata: Metadata = {
+  title: 'Conferir apostas',
+  description:
+    'Conferidor gratuito de apostas das loterias CAIXA: individual, 100% no navegador, sem cadastro e sem armazenar apostas.',
+  alternates: { canonical: '/conferir' },
+};
 
 /**
  * Seleção de modalidade (D21). Renderização dinâmica obrigatória: a CSP com

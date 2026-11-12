@@ -16,23 +16,12 @@
  */
 
 import type { LotteryModule } from './types';
+import { megaSenaModule } from '../megasena';
 
 export type { LotteryModule, LotteryTheme } from './types';
 
-/** Metadados de rota/tema por modalidade (nenhuma com `rules` no C0). */
-const MODULES: readonly LotteryModule[] = Object.freeze([
-  Object.freeze({
-    id: 'megasena',
-    slug: 'mega-sena',
-    name: 'Mega-Sena',
-    enabled: true, // única habilitada no C0: necessária ao E2E de /mega-sena/conferir
-    theme: { token: 'lottery-mega-sena' },
-    seo: {
-      title: 'Mega-Sena',
-      description: 'Resultados e conferência de apostas da Mega-Sena, direto no navegador.',
-    },
-  }),
-]);
+/** Módulos registrados (docs/06 §1: uma modalidade = uma pasta + registro). */
+const MODULES: readonly LotteryModule[] = Object.freeze([Object.freeze(megaSenaModule)]);
 
 /** Modalidades habilitadas (cópia; usada por navegação/sitemap). */
 export function listEnabled(): LotteryModule[] {
