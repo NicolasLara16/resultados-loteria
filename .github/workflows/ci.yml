@@ -30,12 +30,16 @@ jobs:
           cache: npm
       # Lockfile versionado; sem scripts de instalação (nenhum é necessário no Linux).
       - run: npm ci --ignore-scripts
-      - name: Auditoria de advisories (falha em high/critical; sem audit fix automático)
+      # D25: basic-ftp fixado via "overrides" (cadeia do @lhci/cli). Exceção documentada:
+      # moderadas de minimatch só em ferramentas de lint (dev). Nunca usar audit fix --force.
+      - name: Auditoria de advisories (BLOQUEANTE em high/critical, dev + prod)
         run: npm audit --audit-level=high
-      - name: Auditoria de dependências de produção (falha em moderate+)
+      - name: Auditoria de dependências de produção (BLOQUEANTE em moderate+)
         run: npm audit --omit=dev --audit-level=moderate
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # Gate de Lighthouse do aceite do C0 (lighthouserc.json: Perf >= 0.95, A11y = 1).
+      - run: npm run test:lighthouse

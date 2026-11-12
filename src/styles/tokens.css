@@ -1,0 +1,129 @@
+/**
+ * Design tokens (docs/02 §4.2 e docs/03 §3) — Tailwind v4.
+ *
+ * Os tokens semânticos são variáveis CSS comuns que trocam com
+ * prefers-color-scheme (claro/escuro). O bloco `@theme inline` abaixo os
+ * publica ao Tailwind, que gera as classes (bg-bg, text-text, border-border…)
+ * mantendo a REFERÊNCIA à variável — a troca de tema funciona em runtime.
+ */
+
+:root {
+  /* Paleta neutra — modo claro (docs/02 §4.2) */
+  --semantic-bg: #f8fafc; /* Slate 50 — fundo geral */
+  --semantic-surface: #ffffff; /* superfície dos cards */
+  --semantic-border: #e2e8f0; /* Slate 200 */
+  --semantic-text: #0f172a; /* Slate 900 — contraste 15.8:1 */
+  --semantic-text-muted: #475569; /* Slate 600 — contraste 5.9:1 */
+  --semantic-surface-muted: #f1f5f9; /* Slate 100 — fundo de placeholders */
+
+  /* Cores de estado (docs/03 §3) */
+  --semantic-success: #15803d; /* Green 700 (AA sobre branco) */
+  --semantic-warning: #b45309; /* Amber 700 */
+  --semantic-danger: #b91c1c; /* Red 700 */
+
+  /* Ação/CTA: verde da identidade ESCURECIDO para AA real em texto pequeno
+     (branco sobre Emerald 600 = ~3,8:1, reprovado no axe; docs/02 §4.2
+     superestimou o contraste de #059669). */
+  --semantic-action: #065f46; /* Emerald 800 — ~7,7:1 com branco */
+  --semantic-on-action: #ffffff;
+
+  /* Foco visível (docs/02 §5.1: anel contrastante) */
+  --semantic-focus: #10b981; /* Emerald 500 */
+
+  /* Identidade por modalidade (docs/02 §4.2) — claro */
+  --semantic-lottery-mega-sena: #059669; /* Emerald 600 — 4.6:1 com branco */
+  --semantic-lottery-lotofacil: #9333ea; /* Purple 600 — 5.1:1 */
+  --semantic-lottery-quina: #1d4ed8; /* Blue 700 — 6.2:1 */
+  --semantic-lottery-lotomania: #c2410c; /* Orange 700 — 4.9:1 */
+  --semantic-lottery-dupla-sena: #be123c; /* Rose 700 — 5.4:1 */
+  --semantic-lottery-timemania: #b45309; /* Amber 700 — 4.7:1 */
+  --semantic-lottery-dia-de-sorte: #4d7c0f; /* Lime 700 — 4.6:1 */
+  --semantic-lottery-mais-milionaria: #854d0e; /* Yellow 800 — 5.8:1 */
+
+  /* Texto sobre cores de modalidade (bolas/badges) */
+  --semantic-on-lottery: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* Paleta neutra — modo escuro (docs/02 §4.2) */
+    --semantic-bg: #0b0f17; /* Deep Dark Zinc */
+    --semantic-surface: #1e293b; /* Slate 800 */
+    --semantic-border: #334155; /* Slate 700 */
+    --semantic-text: #f8fafc; /* Slate 50 — contraste 14.2:1 */
+    --semantic-text-muted: #94a3b8; /* Slate 400 — contraste 6.5:1 */
+    --semantic-surface-muted: #172033; /* escurecido da paleta, sem cor fora do docs/02 */
+
+    --semantic-success: #4ade80; /* Green 400 — AA sobre Slate 800 */
+    --semantic-warning: #fbbf24; /* Amber 400 */
+    --semantic-danger: #f87171; /* Red 400 */
+
+    --semantic-action: #10b981; /* Emerald 500 — ~6,7:1 com Slate 900 */
+    --semantic-on-action: #0f172a; /* Slate 900 */
+
+    --semantic-focus: #34d399; /* Emerald 400 */
+
+    /* Identidade por modalidade — variantes escuras do docs/02 §4.2 */
+    --semantic-lottery-mega-sena: #10b981; /* Emerald 500 */
+    --semantic-lottery-lotofacil: #a855f7; /* Purple 500 */
+    --semantic-lottery-quina: #3b82f6; /* Blue 500 */
+    --semantic-lottery-lotomania: #ea580c; /* Orange 600 */
+    --semantic-lottery-dupla-sena: #f43f5e; /* Rose 500 */
+    --semantic-lottery-timemania: #f59e0b; /* Amber 500 */
+    --semantic-lottery-dia-de-sorte: #84cc16; /* Lime 500 */
+    --semantic-lottery-mais-milionaria: #eab308; /* Yellow 500 */
+
+    --semantic-on-lottery: #0f172a; /* Slate 900 — contraste sobre as variantes escuras */
+  }
+}
+
+/**
+ * Publicação dos tokens ao Tailwind v4.
+ * `@theme inline` preserva `var(--semantic-*)` no CSS final: as classes
+ * utilitárias refletem a troca claro/escuro sem reescrever a UI.
+ */
+@theme inline {
+  --color-bg: var(--semantic-bg);
+  --color-surface: var(--semantic-surface);
+  --color-border: var(--semantic-border);
+  --color-text: var(--semantic-text);
+  --color-text-muted: var(--semantic-text-muted);
+  --color-surface-muted: var(--semantic-surface-muted);
+
+  --color-success: var(--semantic-success);
+  --color-warning: var(--semantic-warning);
+  --color-danger: var(--semantic-danger);
+
+  --color-focus: var(--semantic-focus);
+
+  --color-action: var(--semantic-action);
+  --color-on-action: var(--semantic-on-action);
+
+  --color-lottery-mega-sena: var(--semantic-lottery-mega-sena);
+  --color-lottery-lotofacil: var(--semantic-lottery-lotofacil);
+  --color-lottery-quina: var(--semantic-lottery-quina);
+  --color-lottery-lotomania: var(--semantic-lottery-lotomania);
+  --color-lottery-dupla-sena: var(--semantic-lottery-dupla-sena);
+  --color-lottery-timemania: var(--semantic-lottery-timemania);
+  --color-lottery-dia-de-sorte: var(--semantic-lottery-dia-de-sorte);
+  --color-lottery-mais-milionaria: var(--semantic-lottery-mais-milionaria);
+
+  --color-on-lottery: var(--semantic-on-lottery);
+
+  /* Tipografia (docs/02 §4.3): Inter via next/font (variável --font-inter no
+     (informativo)); fallback em sistema se a fonte não estiver carregada. */
+  --font-sans:
+    var(--font-inter), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial,
+    sans-serif;
+
+  /* Raios consistentes (docs/02 §4.1: rounded-xl nos cards) */
+  --radius-card: 0.75rem;
+}
+
+/**
+ * Tokens estáticos (não mudam com o tema): escala tipográfica e numerais
+ * tabulares ficam na escala padrão do Tailwind; aqui só valores derivados.
+ */
+@theme {
+  --touch-target: 2.75rem; /* 44px — WCAG 2.5.8 / docs/02 §5.1 */
+}

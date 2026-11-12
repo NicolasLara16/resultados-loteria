@@ -1,2 +1,32 @@
-/* Apenas a ligação do Tailwind v4 (C0). Tokens e estilos: etapa 2 (op-front, docs/02 e docs/03). */
 @import 'tailwindcss';
+@import './tokens.css';
+
+/*
+ * Base (docs/03 §3/§6): foco visível em tudo, movimento reduzido e
+ * numerais tabulares disponíveis como classe `tabular-nums` (escala Tailwind).
+ */
+
+/* Foco visível com anel contrastante em todo o portal (WCAG 2.4.7). */
+:focus-visible {
+  outline: 2px solid var(--semantic-focus);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+
+/* WCAG 2.3.3 / docs/02 §4.1: sem animações para quem prefere menos movimento. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Corpo padrão do portal. */
+body {
+  background-color: var(--semantic-bg);
+  color: var(--semantic-text);
+}

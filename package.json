@@ -15,6 +15,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "test:lighthouse": "lhci autorun --config=lighthouserc.json",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "ci": "npm run lint && npm run typecheck && npm test && npm run build"
@@ -25,6 +26,8 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@lhci/cli": "0.16.1",
     "@playwright/test": "1.65.0",
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "22.20.5",
@@ -40,5 +43,8 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.2",
     "vitest": "5.1.0"
+  },
+  "overrides": {
+    "basic-ftp": "6.2.6"
   }
 }

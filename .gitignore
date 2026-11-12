@@ -12,6 +12,7 @@ next-env.d.ts
 # testes
 playwright-report/
 test-results/
+.lighthouseci/
 
 # dados (volume em produção, D16) e segredos
 data/

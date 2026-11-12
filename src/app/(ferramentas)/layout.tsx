@@ -1,7 +1,21 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { Inter } from 'next/font/google';
 
 import '@/styles/globals.css';
+import { Header } from '@/components/layout/Header';
+import { SkipLink } from '@/components/layout/SkipLink';
+
+/**
+ * Inter self-hosted (docs/03 §5). Repetida aqui para que cada root layout
+ * carregue a MESMA fonte no CSS crítico — não é script de terceiro (o
+ * next/font emite fontes locais).
+ */
+const inter = Inter({
+  subsets: ['latin', 'latin-ext'],
+  display: 'swap',
+  variable: '--font-inter',
+});
 
 /**
  * ROOT LAYOUT 2 — ferramentas/conferidor (D21).
@@ -16,8 +30,14 @@ export const metadata: Metadata = {
 
 export default function FerramentasRootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="pt-BR">
-      <body>{children}</body>
+    <html lang="pt-BR" className={inter.variable}>
+      <body className="flex min-h-dvh flex-col">
+        <SkipLink />
+        <Header />
+        <main id="conteudo" className="flex-1">
+          {children}
+        </main>
+      </body>
     </html>
   );
 }
