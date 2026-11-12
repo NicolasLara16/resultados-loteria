@@ -1,0 +1,303 @@
+# 00 — Arquitetura e Stack
+
+> Portal de Resultados e Conferência de Loterias CAIXA
+> Fase: **planejamento técnico** · Responsável: adm-eng · Status: rascunho v2 (2026-11-11), com a revisão de segurança do C0 ([docs/08](08-revisao-seguranca-ciclo0.md)) incorporada
+> Documentos relacionados: [01 Fontes de dados](01-fontes-de-dados.md) e [07 Regras das modalidades](07-regras-modalidades.md) (op-logica), [02 UX/páginas/fluxos](02-ux-paginas-fluxos.md) (adm-design), [03 Plano do front-end](03-plano-frontend.md) (op-front), [04 Segurança e privacidade](04-seguranca-privacidade.md) (auditor-seg), [05 Roadmap/MVP](05-roadmap-mvp.md), [06 Estrutura do repositório](06-estrutura-repositorio.md).
+> **Este documento é a fonte de verdade técnica. Em caso de divergência entre docs, valem as decisões da §11.**
+
+## 1. Princípios que guiam as decisões
+
+| # | Princípio | Consequência técnica |
+|---|-----------|----------------------|
+| P1 | **Privacidade por construção**: apostas nunca saem do navegador | Toda a conferência é uma função TypeScript pura executada no cliente. Nenhuma rota de API recebe apostas. Nada de apostas em `localStorage`, cookies, logs ou analytics no MVP. |
+| P2 | **Só dados oficiais e rastreáveis** | Todo concurso gravado traz a origem (`source`, `fetchedAt`) e passa por validação de schema e de consistência. Fixtures de teste usam apenas concursos reais. A UI nunca mostra placeholders numéricos que pareçam resultado. |
+| P3 | **Rápido e barato** | Páginas estáticas (SSG/ISR) servidas do cache. O servidor só fala com a CAIXA no job de ingestão, nunca a cada visita. Sem banco pago nem serviços pagos. |
+| P4 | **Modular por modalidade** | Cada loteria é um módulo com o mesmo contrato (`LotteryModule`). Para adicionar uma modalidade basta criar a pasta e registrá-la, sem tocar nas páginas. |
+| P5 | **SEO e acessibilidade como requisito** | HTML renderizado no servidor, metadata por página, sitemap, JSON-LD, WCAG 2.2 AA, Core Web Vitals no verde. |
+
+## 2. Stack escolhida
+
+| Camada | Escolha | Justificativa |
+|--------|---------|---------------|
+| Framework | **Next.js (App Router)**, última versão estável no momento do scaffold (≥ 15) | Atende ao pedido do projeto. SSG/ISR nativos, Server Components (menos JS no cliente), Metadata API, `sitemap.ts`, saída `standalone` para Docker. |
+| Linguagem | **TypeScript `strict`** (+ `noUncheckedIndexedAccess`) | As regras de conferência são o núcleo de risco: tipagem forte reduz erros de índice e de faixa. |
+| Estilo | **Tailwind CSS v4** | Pedido do projeto. CSS mínimo em produção e tokens de design compartilháveis com o adm-design (docs/02). |
+| Runtime | **Node.js 22 LTS** (ou o LTS ativo no scaffold) | Versão LTS suportada pela imagem oficial `node:*-alpine`, multi-arch (arm64 no Oracle Ampere). |
+| Validação de dados | **Zod** | Valida o payload da CAIXA na ingestão e as entradas do conferidor, e os tipos são inferidos do schema. |
+| Persistência de resultados | **Arquivos JSON versionados por modalidade num volume Docker**, atrás de uma interface `DrawRepository` | O volume é pequeno (Mega-Sena tem cerca de 3,1 mil concursos, menos de 2 MB). Não precisa de servidor de banco, o backup é copiar uma pasta e o deploy fica simples. A interface permite migrar para SQLite (`node:sqlite`/`better-sqlite3`) se surgirem consultas pesadas, como estatísticas. |
+| Testes unitários | **Vitest** (+ `fast-check` para testes de propriedade) | Rápido, nativo em TS/ESM. As regras de conferência exigem cobertura alta, com casos reais e propriedades combinatórias. |
+| Testes E2E/a11y | **Playwright** + `@axe-core/playwright` | Fluxos críticos (ver resultado, conferir) e varredura de acessibilidade automatizada. |
+| Performance | **Lighthouse CI** com orçamento | Garante os Core Web Vitals por ciclo (ver docs/05). |
+| Lint/format | **ESLint** (config Next + `typescript-eslint`) e **Prettier**, com `tsc --noEmit` no CI | Padrão do ecossistema, sem custo. |
+| CI | **GitHub Actions** (gratuito) se o repositório estiver no GitHub; senão, o mesmo pipeline como script `npm run ci` | Lint, typecheck, testes e build a cada PR. |
+| Gerenciador de pacotes | **npm** (`package-lock.json` + `npm ci`) | Alinhado ao docs/04: ferramenta padrão, sem dependência extra, auditoria com `npm audit`. |
+| Deploy | **Docker multi-stage + Coolify** na VPS Oracle (Always Free, Ampere A1 arm64) | Pedido do projeto. O Coolify cuida de build via Git, TLS (Let's Encrypt via proxy), volumes, variáveis e tarefas agendadas sem custo. |
+
+Alternativas descartadas:
+- **Banco gerenciado (Supabase/Neon/Postgres)**: desnecessário para dados append-only tão pequenos, e acrescenta dependência externa ou custo.
+- **`output: 'export'` (site 100% estático)**: perde ISR e revalidação sob demanda. Cada novo concurso exigiria rebuild e redeploy.
+- **Buscar a API da CAIXA direto no navegador**: a API responde `Access-Control-Allow-Origin: *`, mas fica atrás de proteção anti-bot (ShieldSquare/Azion, vista nos headers em 2026-11-11). Isso deixaria o site frágil, lento e dependente da CAIXA a cada visita, e acabaria com o SEO.
+
+## 3. Visão geral
+
+```
+                ┌──────────────── VPS Oracle (Coolify) ────────────────┐
+  CAIXA API ◄───┤ Ingestão (job agendado)                              │
+ (servicebus2)  │   fetch → Zod → validação de consistência → adapter │
+  + fallback    │   → DrawRepository (JSON em volume /app/data)        │
+  (docs/01)     │   (CLI agendada no container; sem endpoint, D22)     │
+                │                                      ▼ (ISR por tempo, D24)
+                │ Next.js (standalone)  ── páginas ISR (cache) ────────┼──► Navegador
+                │   root layout (informativo) │ root layout (ferramentas)│     │
+                │   /mega-sena, /concurso/[n] │ /…/conferir  (D21)       │     │
+                │   /api/resultados/[mod]/[n].json (somente leitura)   │     │ conferência
+                └──────────────────────────────────────────────────────┘     │ 100% local
+                                                                             ▼
+                                                          lotteries/<mod>/rules.ts (puro)
+```
+
+### 3.1 Fluxo de dados (resultados)
+1. **Ingestão**: **somente** por CLI local. Uma tarefa agendada do Coolify executa `node scripts/ingest.mjs --mod=megasena` dentro do container. **Não existe endpoint HTTP de ingestão nem de revalidação** (D22). O job:
+   - lê `nextDrawDate` do último concurso salvo e só consulta a CAIXA na janela daquele dia (≥ 20h, ou ≥ 11h aos domingos), ou se houver concurso `parcial`. **Não há calendário fixo hardcoded**: os sorteios recentes da Mega-Sena caíram em qua 04/11, sex 06/11, dom 08/11 e ter 10/11/2026, com o próximo em qui 12/11 (verificado via API). Isso diverge da tabela fixa do docs/01 §5;
+   - só acessa os hosts fixos em código (D11, M1 do docs/08): HTTPS, sem seguir redirect, com timeout, limite de bytes e concorrência 1 por modalidade. Busca o último concurso (`GET https://servicebus2.caixa.gov.br/portaldeloterias/api/megasena`). Se `numero` for maior que o último salvo, busca os concursos que faltam (`.../megasena/{n}`) com espaçamento educado (≥ 1 s entre requisições). HTTP 500 é tratado como "concurso indisponível", não como erro fatal (docs/01 §1);
+   - valida com Zod e aplica as regras de consistência: número de dezenas correto, faixa 1–60, sem repetição, `numero` sequencial, data plausível, faixas de rateio coerentes;
+   - converte o payload CAIXA para o modelo de domínio (`Draw`) pelo `adapter` da modalidade;
+   - adquire o **lock da modalidade** (um escritor por vez), grava de forma atômica (arquivo temporário + `rename` no mesmo filesystem), registra `source`, `fetchedAt` e o **checksum SHA-256** do snapshot no `meta.json` (manifesto), e libera o lock (D23);
+   - não chama `revalidateTag`, porque um processo CLI fora do servidor Next não consegue invalidar o cache dele. As páginas pegam o dado novo pela revalidação por tempo (D24).
+2. **Concurso com rateio pendente**: logo após o sorteio, a CAIXA pode publicar as dezenas antes do rateio. O concurso é salvo com `status: 'parcial'` e reprocessado até ficar `completo`. A UI indica "rateio em apuração".
+3. **Fallback** (ordem do docs/01 §4): `servicebus2` → `servicebus3` (mesma API oficial) → `loteriascaixa-api.herokuapp.com` (MIT) → `api.guidi.dev.br`. Dado de fallback passa pelo mesmo schema e pelas mesmas regras de consistência e é gravado com `source.kind='fallback-comunitario'` e `verifiedOfficial=false`. A UI mostra "Fonte: espelho comunitário, confirmação oficial pendente". Uma **reconciliação** posterior consulta a CAIXA: se bater, marca `verifiedOfficial=true`. Se divergir, prevalece o oficial e um alerta é emitido. Se todas as fontes falharem, o site serve o último dado válido explicitamente datado (D10). Nunca grava dado não validado.
+4. **Carga inicial do histórico**: via **XLSX oficial**, com limites de parsing (M4 do docs/08): resposta ≤ 5 MB, descompactado ≤ 50 MB, ≤ 10 mil linhas, parsing ≤ 30 s, parser mantido e sem recursos externos/macros. O SHA-256 do download é guardado, e um arquivo inválido é rejeitado **antes** de substituir o snapshot. Origem: (`servicebus3…/resultados/download?modalidade=Mega-Sena`, ~230 KB, uma requisição só, em vez de cerca de 3 mil chamadas). Campos de detalhe que o XLSX não tiver (cidades ganhadoras, local) são completados aos poucos pela API (≤ 1 req/5 s), priorizando os concursos recentes. O backfill é validado por amostragem contra a API (critério de aceite do C1).
+
+### 3.2 Renderização e cache
+
+| Rota | Estratégia | Revalidação |
+|------|------------|-------------|
+| `/` (últimos resultados de todas as modalidades) | ISR, root layout **informativo** | `revalidate = 120` s (D24) |
+| `/mega-sena` (último concurso) | ISR, informativo | `revalidate = 120` s |
+| `/mega-sena/concurso/[numero]` | ISR, informativo; `generateStaticParams` para os ~50 mais recentes, demais sob demanda (`dynamicParams = true`) | `revalidate = 600` s (cobre `parcial → completo` e o 404 de concurso que ainda não existia) |
+| `/mega-sena/historico` e `/mega-sena/historico/pagina/[n]` | ISR por página, informativo (paginação por path, canonical próprio) | página 1: 120 s; demais: 3600 s |
+| `/mega-sena/conferir` e `/conferir` (seleção de modalidade) | Root layout **ferramentas** (D21). Renderização **dinâmica** com CSP estrita e nonce (D4/D21) + Client Component do conferidor; o último concurso já vem no payload SSR | — (`Cache-Control: no-store`) |
+| `/api/resultados/megasena/[numero]` e `/latest` | Route Handler `GET` de leitura que serve o `Draw` em JSON ao conferidor | `Cache-Control: public, s-maxage`, imutável para `completo` |
+| `/sitemap.xml`, `/robots.txt` | `sitemap.ts`/`robots.ts` | 3600 s |
+
+- Cache de ISR no filesystem do container (instância única), suficiente para o volume esperado. Se escalar horizontalmente, avaliar `cacheHandler` compartilhado (ver guia de self-hosting do Next).
+- **Cabeçalhos HTTP**: estáticos com hash recebem `immutable`. CSP e demais headers por **classe de rota** (informativo, ferramentas, API), ver D21 e docs/06 §1.1. HSTS e afins conforme docs/04.
+
+### 3.3 Conferência (cliente)
+- O conferidor vive em um **root layout próprio** (`(ferramentas)`) e só é alcançado por **navegação de documento completa** (D21). Assim nenhum script carregado em página informativa sobrevive dentro dele.
+- O Client Component do conferidor importa **somente** `lotteries/<mod>/rules.ts`. O `Draw` do último concurso vem embutido no HTML (SSR). Se o usuário escolher outro concurso ou um intervalo, o cliente faz `GET /api/resultados/<mod>/<n>`. Essa requisição contém só modalidade e número de concurso, nunca dezenas apostadas. A aposta fica em estado React e é descartada ao sair da página. Nada vai para storage, URL, logs ou telemetria (contrato do docs/04 §2).
+- **Individual**: 1 aposta com N dezenas (mínimo e máximo por modalidade em docs/07).
+- **Múltipla**: várias apostas coladas como texto (uma por linha) ou importadas de `.txt/.csv` lido via `FileReader` local, sem upload. Limites: arquivo ≤ 1 MB e ≤ 5.000 linhas. O conteúdo é descartado da memória ao concluir ou sair (A2 do docs/08). O estado é limpo no `pagehide`, para não restaurar a aposta via bfcache. Pode ser conferida contra um concurso ou um intervalo de concursos (teimosinha).
+- **Aposta com mais dezenas que o mínimo**: o prêmio é calculado combinatoriamente. Para a Mega-Sena, aposta com `n` dezenas e `k` acertos rende `C(k,6)·C(n−k,0)` senas, `C(k,5)·C(n−k,1)` quinas e `C(k,4)·C(n−k,2)` quadras. Isso vira função genérica em `lotteries/core/combinatorics.ts`.
+- Valores de prêmio exibidos são os oficiais do rateio. Para apostas múltiplas a UI mostra "estimativa = nº de prêmios × valor da faixa" com aviso de que vale o comprovante oficial da CAIXA.
+- Processamento em Web Worker só se a medição mostrar necessidade (por exemplo, milhares de apostas × intervalo grande).
+- Compartilhar aposta via URL **não** será feito e **não está no backlog** (M7 do docs/08): o docs/04 §2 proíbe apostas em URL, inclusive no hash. Qualquer mecanismo de compartilhamento exige nova decisão de privacidade e revisão formal do auditor-seg.
+
+## 4. Contrato comum das modalidades
+
+Contrato **consolidado** pelo adm-eng a partir da proposta do op-logica (docs/07 §13) e do rascunho inicial. As diferenças estão justificadas na §11 (D13–D20), e a revisão do docs/07 está na §12. Cobre os casos especiais: Dupla Sena (2 sorteios), Timemania (time), Dia de Sorte (mês), Super Sete (colunas posicionais), +Milionária (trevos), Lotomania (0 acertos premia). Loteca e Federal usam variantes próprias (`kind`).
+
+```ts
+// src/lotteries/core/types.ts  (ilustrativo — não é código do projeto ainda)
+export type LotteryId = 'megasena' | 'lotofacil' | 'quina' | 'lotomania' | 'duplasena'
+  | 'timemania' | 'diadesorte' | 'supersete' | 'maismilionaria' | 'loteca' | 'federal';
+// = slugs da API CAIXA (docs/01). Slug de URL separado: 'mega-sena', 'dupla-sena', 'mais-milionaria'…
+
+export interface DrawResult {
+  lottery: LotteryId;
+  contest: number;
+  drawDate: string;                 // ISO 8601 (dd/MM/aaaa convertido na ingestão)
+  special: boolean;                 // indicadorConcursoEspecial / concursoEspecial
+  numbers: number[];                // INTEIROS, ordem crescente (Lotomania "00" → 0)
+  drawOrder?: number[];             // dezenasSorteadasOrdemSorteio
+  secondNumbers?: number[];         // Dupla Sena
+  columns?: number[];               // Super Sete: 7 dígitos, posição importa
+  trevos?: number[];                // +Milionária
+  extra?: { kind: 'team' | 'month'; id: number; label: string } | null; // id normalizado
+  prizes: PrizeTier[];              // rateio oficial (vazio enquanto parcial)
+  accumulated: boolean;
+  nextEstimate?: number;
+  nextDrawDate?: string;            // dataProximoConcurso → agenda de polling (§3.1)
+  status: 'parcial' | 'completo';
+  source: { kind: 'caixa-oficial' | 'fallback-comunitario' | 'xlsx-oficial';
+            url: string; fetchedAt: string; verifiedOfficial: boolean };
+}
+export interface PrizeTier { tier: number; description: string; winners: number; prize: number; }
+
+export interface Bet {                // vive só em memória no cliente
+  numbers: number[];                  // Super Sete: usar `columns`
+  columns?: number[][];               // Super Sete: 1–3 dígitos por coluna
+  trevos?: number[];
+  extra?: number;                     // id do time / mês (1–12)
+}
+
+export interface LotteryRules {
+  id: LotteryId;
+  universe: { min: number; max: number };
+  pick: { min: number; max: number };            // Mega 6–20, Lotomania 50–50
+  drawSize: number;                              // Mega 6
+  extra?: { kind: 'team' | 'month' | 'trevos'; min: number; max: number; universe: { min: number; max: number } };
+  prizeTiers: TierRule[];                        // ex.: {tier:1, hits:6} … Lotomania {hits:0}
+  price: { value: number; validFrom: string; sourceUrl: string }; // preços mudam (Mega R$5→R$6)
+  validate(bet: Bet): { valid: true } | { valid: false; errors: ValidationError[] };
+  /** Analítico (combinatória fechada), sem expandir jogos. */
+  check(bet: Bet, draw: DrawResult): CheckOutcome;
+}
+export interface TierRule { tier: number; hits: number; trevos?: number | 'any<2'; draw?: 1 | 2; extraOnly?: boolean; }
+export interface CheckOutcome {
+  games: number;                                  // C(n,k)·… jogos simples equivalentes
+  hits: number;                                   // por sorteio; Dupla Sena: ver perDraw
+  perDraw?: { draw: 1 | 2; hits: number }[];
+  hitsTrevos?: number; hitExtra?: boolean;
+  wins: { tier: number; count: number; unitPrize?: number }[]; // nº de prêmios por faixa
+}
+// utilitários: combinations(n,k); expandBet(bet, rules) → Bet[] (usado só como ORÁCULO de teste)
+
+export interface LotteryModule {
+  rules: LotteryRules;
+  slug: string; name: string; enabled: boolean;
+  schema: import('zod').ZodType;                  // payload oficial
+  adapt(raw: unknown, source: DrawResult['source']): DrawResult;
+  seo: { title: string; description: string };
+  theme: { token: string };                       // token de cor do docs/02 §4.2
+}
+```
+
+Mega-Sena, `check` analítico: com aposta de `n` dezenas e `k` acertos, `count(faixa h) = C(k,h)·C(n−k, 6−h)` para h ∈ {6,5,4}. Exemplo (T5 do docs/07): n=7, k=6 → 1 sena + 6 quinas.
+
+As páginas usam `getLottery(slug)` do `registry.ts` e são genéricas (`app/[loteria]/...`). Para habilitar uma modalidade nova basta registrar o módulo e adicionar a flag `enabled`.
+
+## 5. Qualidade e testes
+
+| Nível | O quê | Ferramenta | Meta |
+|-------|-------|------------|------|
+| Unitário (regras) | `validate`, `check`, combinatória, adapters | Vitest + fast-check | ≥ 95% linhas/branches em `src/lotteries/**`; casos reais oficiais do docs/07 §14 (corrigidos na §12) |
+| Contrato de dados | Payload CAIXA real salvo como fixture (com data/URL de coleta) → `adapt` → `Draw` | Vitest | Falha se o schema da CAIXA mudar |
+| Integração | Ingestão com fetch mockado: novo concurso, parcial → completo, payload inválido rejeitado, fallback | Vitest | — |
+| E2E | Home → resultado → concurso → conferir individual/múltipla | Playwright (mobile e desktop) | Fluxos críticos verdes |
+| Acessibilidade | Axe em todas as rotas | `@axe-core/playwright` | 0 violações *serious/critical* |
+| Performance/SEO | Lighthouse CI | `lhci` | Perf ≥ 90 mobile, SEO = 100, A11y ≥ 95; LCP < 2,5 s, CLS < 0,1, INP < 200 ms |
+| Privacidade | **Teste sentinela** (docs/08 A2): acesso direto **e** vindo de página informativa; aposta individual, lote, CSV e erro; observa rede (todos os destinos, incluindo beacon e relatórios CSP), navegações/URL, console, storage, cookies, IndexedDB, cache/SW e logs de app/proxy | Playwright + inspeção de logs | Obrigatório (gate C3, C4, C5 e antes de ativar anúncios) |
+| Isolamento | Entrar em `/*/conferir` por CTA, menu, `/conferir` e voltar/avançar sempre gera **documento novo** (marcador `window` definido na página informativa ausente no conferidor), sem request a terceiros, com CSP com nonce na resposta final | Playwright | Gate C0 (spike) e C3/C5 |
+
+## 6. SEO e monetização (diretrizes)
+- Metadata por rota (`generateMetadata`), canonical, Open Graph, `sitemap.ts` com todos os concursos, `robots.ts`, JSON-LD (`WebSite`, `BreadcrumbList`; avaliar `Dataset`/`Event`). URLs em português e estáveis: `/mega-sena/concurso/3084`.
+- AdSense (fase final): slots com altura reservada para não gerar CLS e carregamento `afterInteractive`/lazy. **Somente em páginas informativas**: nenhuma tag de terceiro (anúncio, CMP, analytics) nas rotas `/*/conferir` (docs/04 §1–2). Consentimento (LGPD/CMP) e CSP de anúncios conforme docs/04 §3–4.
+
+## 7. Observabilidade (gratuita)
+- `GET /api/health` mostra o status do app, a idade do último concurso por modalidade e a **integridade do snapshot** (checksum ok). Fica degradado se a ingestão estiver atrasada além do esperado e é usado no healthcheck do Docker/Coolify.
+- Logs estruturados (JSON) da ingestão. Notificações do Coolify (e-mail/Discord/Telegram) para falha de deploy e de tarefa agendada.
+- Analytics: só depois, e cookieless/agregado (por exemplo, Plausible/Umami self-hosted), conforme docs/04. Nunca eventos com conteúdo de apostas.
+
+## 8. Riscos técnicos
+
+| Risco | Prob. | Impacto | Mitigação |
+|-------|-------|---------|-----------|
+| Bloqueio anti-bot da CAIXA ao IP da VPS (não verificado da VPS; testar no C0) | Média | Alto | Fallback (docs/01), backoff, User-Agent genérico, baixa frequência, alerta; o site continua com o último dado válido |
+| Mudança no formato do JSON da CAIXA | Média | Alto | Schema Zod estrito, teste de contrato, rejeita sem gravar e alerta |
+| Fallback comunitário sumir (Heroku de 1 mantenedor) ou bloquear IP não-BR (guidi) | Média | Médio | Duas fontes alternativas, XLSX oficial como terceira via, e o site continua servindo o último dado válido |
+| Erro na regra de conferência (ex.: aposta com 15 dezenas) | Baixa | Muito alto (credibilidade) | Testes com casos oficiais e de propriedade; revisão do adm-eng; aviso legal "confira no canal oficial" |
+| Script de terceiro lendo apostas no DOM | Média se houver anúncios | Muito alto (promessa de privacidade) | Zero terceiros em `/*/conferir` + CSP estrita (§11 D3/D4) |
+| ARM64 (Ampere) e dependências nativas | Baixa | Médio | Evitar deps nativas no MVP (JSON em vez de `better-sqlite3`); imagem `node:alpine` multi-arch |
+| Perda do volume de dados | Baixa | Médio | Backup periódico da pasta `data/` (tarefa Coolify), além de rebackfill possível a partir da CAIXA |
+
+## 9. Fontes consultadas (2026-11-11)
+- API CAIXA (verificada via `curl`): `https://servicebus2.caixa.gov.br/portaldeloterias/api/megasena`. Retornou 200, JSON, `Access-Control-Allow-Origin: *` e headers `ShieldSquare-Response`/`X-Azion-*` (anti-bot/CDN). Concurso 3084 de 10/11/2026 com campos `numero`, `dataApuracao`, `listaDezenas`, `dezenasSorteadasOrdemSorteio`, `listaRateioPremio`, `acumulado`, `valorEstimadoProximoConcurso`, `listaDezenasSegundoSorteio`, `nomeTimeCoracaoMesSorte` etc. Detalhamento em docs/01.
+- Next.js ISR: https://nextjs.org/docs/app/guides/incremental-static-regeneration
+- Next.js Route Groups (múltiplos root layouts e recarga completa ao cruzá-los): https://nextjs.org/docs/app/api-reference/file-conventions/route-groups
+- Next.js Linking and Navigating (`<Link>` faz transição cliente): https://nextjs.org/docs/app/getting-started/linking-and-navigating
+- Next.js CSP com nonce: https://nextjs.org/docs/app/guides/content-security-policy
+- OWASP SSRF: https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+- Next.js self-hosting: https://nextjs.org/docs/app/guides/self-hosting
+- Next.js `output: 'standalone'`: https://nextjs.org/docs/app/api-reference/config/next-config-js/output
+- Next.js sitemap: https://nextjs.org/docs/app/api-reference/file-conventions/metadata/sitemap
+- Coolify Dockerfile build pack: https://coolify.io/docs/applications/build-packs/dockerfile
+- Coolify volumes persistentes: https://coolify.io/docs/knowledge-base/persistent-storage
+- Coolify agendamentos (cron): https://coolify.io/docs/knowledge-base/cron-syntax
+- Oracle Cloud Free Tier: https://www.oracle.com/cloud/free/
+- Node.js releases/LTS: https://nodejs.org/en/about/previous-releases
+- Core Web Vitals: https://web.dev/articles/vitals
+- Vitest: https://vitest.dev/ · Playwright a11y: https://playwright.dev/docs/accessibility-testing
+- Políticas AdSense (posicionamento de anúncios): https://support.google.com/adsense/answer/9183549
+
+## 10. Pendências de integração
+- [x] docs/01 e docs/07 (op-logica): revisados pelo adm-eng em 2026-11-11, aprovados com ressalvas (ver §12).
+- [x] docs/02 (adm-design): integrado (rotas, componentes, tokens), ver §11.
+- [x] docs/03 (op-front): integrado (estrutura de UI, SEO, testes), ver §11.
+- [x] docs/04 (auditor-seg): integrado (contrato de privacidade, CSP por rota, SSRF, hardening), ver §11.
+- [x] docs/08 (auditor-seg, revisão formal do C0, GO condicionado): A1 → D21, M3 → D22, M2 → D23, M1 → D11, A2/M4/M5/M6/B5/B6 → critérios no docs/05 e requisitos no docs/06, M7 → removido do backlog. Os bloqueios de scaffold (A1) e de API (M3) estão **resolvidos no plano**.
+- [ ] docs/02 (adm-design): ajustes da B2 listados na §13.
+- [ ] docs/01, 03 e 07: correções pendentes (B1, B3, B4 do docs/08; §12 deste doc).
+
+## 11. Decisões de consolidação (resolvem divergências entre docs)
+
+| # | Tema | Divergência | Decisão do adm-eng |
+|---|------|-------------|--------------------|
+| D1 | Rotas | 02: `/mega-sena/historico`, `/mega-sena/conferir`; 03: `/{loteria}/{concurso}` e `/conferir` global | Vale o **docs/02**: `/[loteria]`, `/[loteria]/concurso/[numero]`, `/[loteria]/historico[/pagina/n]`, `/[loteria]/conferir`. `/conferir` global apenas redireciona ou seleciona a modalidade. Institucionais: `/sobre`, `/politica-de-privacidade`, `/termos-de-uso`, `/contato`. |
+| D2 | Indexar conferidor | 03 propõe bloquear `/conferir` no robots | **Indexar** `/[loteria]/conferir`: "conferir mega-sena" é intenção de busca forte. O conteúdo SSR (instruções + último resultado) não contém apostas. |
+| D3 | Anúncios e terceiros no conferidor | 02 tem wireframe concurso + conferidor na mesma página | Vale o **docs/04**: zero scripts de terceiros em `/*/conferir`. A página de concurso mostra um CTA "Conferir este concurso" → `/[loteria]/conferir?concurso=N` (o número do concurso é público, não é aposta). |
+| D4 | CSP × ISR | Nonce exige render dinâmico (04 §4) | **Detalhada em D21.** Ferramentas: dinâmico, CSP **enforced** com nonce desde o C0. Informativo: ISR com CSP base enforced sem nonce; hosts de AdSense/CMP só em `Report-Only` até o gate de anúncios. |
+| D5 | Pacotes | 00 usava pnpm; 04 exige `npm ci` | **npm**. |
+| D6 | Pasta do registry | 03: `lib/loterias/registry.ts`; 00/06: `lotteries/core/registry.ts` | **`src/lotteries/`** (domínio puro, testável, sem React). Metadados visuais (cor/token) ficam em `module.theme` referenciando os tokens do docs/02. |
+| D7 | Tailwind | 02 exemplifica `tailwind.config.ts` (v3) | **Tailwind v4** com tokens em CSS variables (`@theme`), como o 03. As cores do docs/02 §4.2 são mantidas. |
+| D8 | Versão do Next | 02 cita 14/15 | Última estável no scaffold (≥ 15), confirmada no C0. |
+| D9 | Valores no conferidor | 03 evita prometer valores | Mostra faixas e quantidade de prêmios. O valor só aparece como "rateio oficial da faixa" do concurso já completo, com aviso "o comprovante oficial é o bilhete/CAIXA". Concurso `parcial`: sem valores. |
+| D10 | Dado desatualizado | 04 §5 | Se a ingestão falhar, mostrar o último concurso **explicitamente datado** e um aviso "atualização pendente". Nunca exibir como atual além do horário esperado. |
+| D11 | SSRF/proxy | 04 §5, 08 M1 | Não há proxy público para a CAIXA. Só o job de ingestão acessa hosts **fixos em código** (constantes, não variáveis de ambiente). Regras: HTTPS, porta 443, caminhos fixos, `redirect: 'error'`, timeout de 10 s, ≤ 1 MB por JSON e ≤ 5 MB por XLSX, concorrência 1, recusa de IP resolvido privado/loopback/link-local/metadata. Mantém backoff e baixa frequência, sem contornar o anti-bot. `/api/resultados` lê do repositório local, aceita apenas `loteria` da allowlist e `numero` inteiro em faixa, e tem rate limit no proxy (middleware Traefik do Coolify). |
+| D12 | Container | 04 §6 | Usuário não-root, rootfs somente leitura com volume em `/app/data` e tmpfs/volume em `/app/.next/cache` (necessário para ISR), sem socket Docker, limites de CPU/memória. |
+| D13 | Representação de dezenas | 07 usa `string[]` ("06") | Domínio usa **inteiros**. O adapter converte e a formatação com 2 dígitos fica só na UI. Evita bugs "6" ≠ "06" e Lotomania "00". |
+| D14 | Conferência de aposta múltipla | 07: `expandBet` + `CheckOutcome[]` por jogo | **Cálculo analítico** (`C(k,h)·C(n−k,d−h)`): uma aposta de 20 dezenas vira 38.760 jogos, e expandir × lote × intervalo seria caro. `expandBet` fica como **oráculo** nos testes de propriedade (os dois métodos precisam dar o mesmo resultado). |
+| D15 | Extras (time/mês) | 07 compara strings normalizadas | Normalizar para **id numérico** na ingestão (mês 1–12; time = id da lista oficial, pendente para o ciclo da Timemania). |
+| D16 | Armazenamento do snapshot | 01 §4 sugere arquivo por concurso + commit no repo/bucket | Um `draws.json` + `meta.json` por modalidade **no volume**. O servidor **não** faz commit em git, porque isso exigiria credencial de escrita na VPS (risco, docs/04 §6). O backup do volume cobre a durabilidade e o XLSX oficial permite refazer tudo. |
+| D17 | Agenda de polling | 01 §5 traz calendário fixo | Usar `dataProximoConcurso` da própria API (ver §3.1). A tabela do docs/01 fica como referência. |
+| D18 | Revalidação da página do último concurso | 01 §4: `revalidate` 10–15 min | **Substituída por D24** (revalidação por tempo, 120 s). |
+| D19 | Loteria Federal | 07 inclui; 00 não incluía | Incluída em `LotteryId`, com `kind` próprio. **Backlog pós-C6**: só exibição de resultados primeiro; conferência por proximidade depois. |
+| D20 | Valores de prêmio e percentuais de rateio | 07 lista percentuais, alguns pendentes | O conferidor **nunca calcula** prêmio a partir de percentuais. Usa apenas `valorPremio` oficial do payload (D9). Os percentuais servem só como texto informativo, com fonte e data. |
+| D21 | **Isolamento do conferidor (A1 do docs/08, bloqueava o scaffold)** | 02 propunha route groups; 03/06 tinham `app/layout.tsx` único | **Dois root layouts distintos e nenhum `app/layout.tsx` comum**: `app/(informativo)/layout.tsx` (home, modalidade, concurso, histórico, institucionais; único lugar onde AdSlot/AdSense/CMP podem existir) e `app/(ferramentas)/layout.tsx` (`/conferir` e `/[loteria]/conferir`; zero terceiros). Cada um renderiza seu próprio `<html>/<body>`. Cruzar entre eles é **sempre navegação de documento completa**: (a) Next faz recarga completa ao trocar de root layout; (b) por redundância, todo link entre classes (CTA "Conferir este concurso", item "Conferir" dos menus, links de volta e rodapé) é `<a href>` simples, nunca `next/link`, `router.push` ou prefetch, com regra de lint que proíbe `next/link`/`router` apontando para `/conferir`; (c) `/conferir` global é página de seleção dentro de `(ferramentas)`. Qualquer redirect para o conferidor é HTTP 307/308 no servidor (`next.config` redirects), nunca no cliente; (d) voltar/avançar: respostas de ferramentas com `Cache-Control: no-store` e estado da aposta limpo em `pagehide`, de modo que entrar ou voltar ao conferidor carrega documento novo e vazio. Componentes visuais (Header/Footer) podem ser compartilhados por import, desde que **não** contenham script de terceiro. Regra de lint impede `(ferramentas)/**` e `components/conferidor/**` de importar `components/ads/**`, analytics ou `next/script` com `src` externo. `not-found`: um por root layout (ou `global-not-found`, conforme a versão do Next), validado no spike. **CSP por classe de rota** (via `middleware.ts`): **ferramentas**, enforced desde o C0: `default-src 'self'; script-src 'self' 'nonce-{n}' 'strict-dynamic'; style-src 'self' 'nonce-{n}'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'; worker-src 'self'`, sem `report-uri` externo e sem `'report-sample'`, mais `Referrer-Policy: no-referrer`, `Cache-Control: no-store` e `Permissions-Policy` restrita. **Informativo**: ISR, CSP base enforced sem nonce (`script-src 'self' 'unsafe-inline'` para os scripts inline de hidratação do Next; é risco aceito porque não há apostas nessas páginas, os dados são validados e o React escapa a saída), mais política estendida com hosts AdSense/CMP **somente em `Report-Only`** até o gate de anúncios (M6). **API**: `default-src 'none'; frame-ancestors 'none'`. Um **spike no C0** prova que os dois root layouts com `[loteria]` em ambos os grupos compilam e que o teste de isolamento da §5 passa. Se falhar, o fallback é mover o conferidor para um prefixo próprio (`/ferramentas/[loteria]/conferir`) com redirect 308, e a decisão volta ao manager. |
+| D22 | **Ingestão só por CLI (M3 do docs/08, bloqueava API)** | 00/06 previam `POST /api/internal/ingest` opcional | Ingestão **exclusivamente** por `node scripts/ingest.mjs` executado pela Scheduled Task do Coolify dentro do container. **Não existe** `/api/internal/*` no C0/C1, nem endpoint de revalidação. Somem também as variáveis `INGEST_TOKEN` e `REVALIDATE_SECRET`. Reintroduzir endpoint exige nova decisão registrada aqui e revisão do auditor-seg (segredo só no servidor, comparação em tempo constante, rate limit, origem restrita, logs redigidos, sem modalidade/URL arbitrária). |
+| D23 | **Integridade do snapshot (M2 do docs/08)** | Só havia gravação atômica | Um escritor por modalidade (lockfile exclusivo `O_EXCL` com expiração por PID/tempo). Escrita em arquivo temporário + `rename` no mesmo filesystem. Volume com dono `node` e permissões `0750` (diretórios) e `0640` (arquivos). `meta.json` como manifesto com `sha256`, `count`, `lastNumber`, `source`, `fetchedAt` e versão do schema. **Validação também na leitura** (checksum, schema e consistência). Se houver divergência, **falha fechada**: não publica dado suspeito, mantém o último snapshot íntegro em memória se houver, healthcheck fica degradado, alerta, e a recuperação é por backup ou novo backfill do XLSX oficial. Backup externo **criptografado** com retenção de 14 dias e restore testado no C1 e no C5. |
+| D24 | **Revalidação por tempo (consequência de D22)** | D18 previa `revalidateTag` disparado pela ingestão | Sem endpoint, a CLI não consegue invalidar o cache do servidor Next. Fica: `revalidate` de 120 s para home, `/[loteria]` e histórico p.1; 600 s para concursos; 3600 s para o resto. Regenerar só lê JSON local, então o custo é desprezível. Efeito: um concurso novo aparece em até ~2 min após a ingestão. O critério do C2 foi ajustado. |
+
+## 12. Revisão do adm-eng sobre docs/01 e docs/07 (2026-11-11)
+
+**Veredito: aprovados com ressalvas.** As fontes foram verificadas com payload real e as regras têm URLs oficiais. As correções abaixo são obrigatórias antes do C3. Cabe ao manager repassá-las ao op-logica (a tarefa dele já foi encerrada no Orca).
+
+Correções nos casos de teste do docs/07 §14 (conferidas pelo adm-eng contra os resultados oficiais citados):
+
+| Caso | Problema | Correção esperada |
+|------|----------|-------------------|
+| T8 (Lotofácil) | Aposta com **11** dezenas é inválida (mínimo 15) | 15 dezenas com exatamente 11 sorteadas, ex.: as 11 citadas + `04 06 07 10` (não sorteadas) → 11 acertos |
+| T11 (Quina) | Aposta de 6 dezenas com 5 acertos não rende só "1 jogo com 5 acertos" | 6 jogos = **1 quina + 5 quadras** (`C(5,5)·C(1,0)=1`, `C(5,4)·C(1,1)=5`) |
+| T13 (Lotomania) | "50 dezenas do universo exceto as 20 sorteadas" é ambíguo (sobram 80) | Quaisquer **50 das 80** dezenas não sorteadas → 0 acertos; fixar a lista explícita |
+| T14 (Dupla Sena) | `07 08 18 24 31 37` vs 2º sorteio `15 16 17 21 29 30` dá **0** acertos, não 1 | "6 no 1º, 0 no 2º" |
+| T16/T17 | "+3 extras" não especificados | Fixar as 3 dezenas extras, que não podem estar entre as sorteadas |
+| — | Faltam casos no limite | Mega-Sena com 20 dezenas (k=6 → 1 sena, 84 quinas, 1.365 quadras; conferir), 8 dezenas com 5 acertos (3 quinas + 15 quadras), entradas inválidas (61, 0, repetida, 5 e 21 dezenas) |
+
+Outros pontos do docs/01:
+- **Calendário** (§5): a tabela fixa da Mega-Sena (ter/qui + dom) não bate com as datas reais da API (qua 04/11, sex 06/11, dom 08/11, ter 10/11/2026). A arquitetura usa `dataProximoConcurso` (D17).
+- **Bloqueio de IP de datacenter**: não verificado, porque os testes saíram de IP residencial brasileiro. É gate de saída do C0 (docs/05).
+- **Termos de uso da CAIXA**: não há ToU específico da API. Seguir a cortesia do docs/01 §6: baixa frequência, atribuição "Fonte: Loterias CAIXA" e disclaimer.
+
+Pendências de regras e como o MVP (Mega-Sena) lida com elas:
+
+| Pendência | Impacto no MVP | Tratamento |
+|-----------|----------------|------------|
+| Preço do Super Sete (R$ 3,00 inferido) | Nenhum | Confirmar no volante oficial no ciclo do Super Sete (C6+) |
+| Preço da Federal | Nenhum | Ciclo da Federal (backlog) |
+| Percentuais de rateio (Dupla Sena, Timemania, Dia de Sorte, Super Sete, +Milionária) | Nenhum (D20) | Apenas texto informativo, confirmado em cada ciclo |
+| Lista dos 80 times da Timemania | Nenhum | Extrair da fonte oficial no ciclo da Timemania (D15) |
+| Preço da Mega-Sena (R$ 6,00 desde mudança recente) | Baixo (só informativo) | Guardar com `validFrom` e `sourceUrl`; nunca calcular prêmio com ele |
+
+## 13. Ajustes exigidos no docs/02 (B2 do docs/08), a cargo do adm-design
+
+Fonte de verdade: §11 (D1, D3, D4, D21–D24). Itens exatos a corrigir no `02-ux-paginas-fluxos.md`:
+
+1. **§2, árvore de rotas (linhas ~42–46):** remover o prefixo `/institucional`. As páginas ficam na raiz: `/sobre`, `/politica-de-privacidade`, `/termos-de-uso` e `/contato` (não `/contato-feedback`) (D1).
+2. **§2, tabela, linha `/{modalidade}/conferir` ou `/conferir`:** trocar "SSG (Shell estático) + Client Hydration" por "Renderização dinâmica por requisição no root layout `(ferramentas)`, CSP enforced com nonce, `Cache-Control: no-store`" (D4/D21). `/conferir` global é uma página de **seleção de modalidade** dentro de `(ferramentas)`, não um alias.
+3. **§2, tabela, linha `/{modalidade}/historico`:** trocar "SSR com paginação estática" e "Canonical na página inicial com rel next/prev" por "ISR, paginação por path `/historico/pagina/[n]`, cada página com canonical próprio" (00 §3.2).
+4. **§2, tabela, linhas de política/termos:** "SSG" passa a "ISR/estático no root layout `(informativo)`, sem slots de anúncio".
+5. **§3.1 fluxo (linha ~76, "Redireciona para /mega-sena/conferir"):** explicitar "navegação de **documento completa** via `<a href>` ou redirect HTTP no servidor; nunca transição cliente" (D21).
+6. **§7.1 wireframe, link "Ir para o Conferidor Isolado":** anotar que é `<a href>` simples (recarga completa), sem `next/link`/prefetch. O mesmo vale para o item "Conferir" do menu e para os links de volta do conferidor.
+7. **§8.1 árvore:** (a) declarar que `(informativo)/layout.tsx` e `(ferramentas)/layout.tsx` são **root layouts** (cada um com `<html>/<body>`) e que **não existe** `app/layout.tsx`; (b) trocar `[loteria]/[concurso]/` por `[loteria]/concurso/[numero]/` e incluir `historico/pagina/[n]/`; (c) incluir as institucionais em `(informativo)`; (d) incluir `(ferramentas)/conferir/page.tsx` (seleção global); (e) trocar "Inclui script do AdSense (afterInteractive)" por "ponto de inserção do AdSense/CMP, **inativo** até o gate de anúncios do C5 (consentimento + Política de Privacidade, M6)".
+8. **§8.1 item 2, CSP do conferidor:** substituir `script-src 'self'` pela política de D21 (`'nonce-{n}' 'strict-dynamic'`, `object-src 'none'`, `base-uri 'none'`, `form-action 'none'`, `frame-ancestors 'none'`, `connect-src 'self'`), mais `Referrer-Policy: no-referrer` e `Cache-Control: no-store`.
+9. **§9 checklist, item 2:** acrescentar o **teste sentinela** do docs/08 (acesso direto e vindo de página informativa monetizada; aposta individual, lote, CSV e erro; rede, URL, console, storage e logs) e a verificação de **documento novo** ao entrar no conferidor.
