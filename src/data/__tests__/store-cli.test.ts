@@ -24,6 +24,10 @@ const fsMock = vi.hoisted(() => ({
   failRead: null as ((path: string) => boolean) | null,
   /** Código de erro para fsyncSync (null = comportamento real). */
   fsyncError: null as string | null,
+  /** Retorna código de erro para renameSync(source, dest) (null = real). */
+  failRename: null as ((source: string, dest: string) => string | null) | null,
+  /** Contador de closeSync (verificação do finally do tryFsync, N3). */
+  closeCalls: 0,
 }));
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -43,6 +47,19 @@ vi.mock('node:fs', async (importOriginal) => {
       }
       actual.fsyncSync(fd as never);
     },
+    renameSync: ((source: unknown, destination: unknown) => {
+      const s = typeof source === 'string' ? source : String(source);
+      const d = typeof destination === 'string' ? destination : String(destination);
+      const code = fsMock.failRename?.(s, d) ?? null;
+      if (code !== null) {
+        throw Object.assign(new Error(`${code}: rename simulado falhou`), { code });
+      }
+      return actual.renameSync(source as never, destination as never);
+    }) as typeof actual.renameSync,
+    closeSync: (fd: number): void => {
+      fsMock.closeCalls += 1;
+      actual.closeSync(fd as never);
+    },
   };
 });
 
@@ -50,6 +67,7 @@ import type { Draw } from '../../lotteries/core/types';
 import { adaptCaixaMegaSena } from '../../lotteries/megasena/adapter';
 import {
   LockBusyError,
+  SnapshotCorruptError,
   mergeDraws,
   readExisting,
   sha256Hex,
@@ -157,6 +175,60 @@ describe('store — gravação atômica e manifesto (D23)', () => {
         command: 'ingest',
       }),
     ).toThrow(/vazio/);
+  });
+
+  it('N2: manifesto inválido é recusado ANTES de qualquer rename — nada é publicado', () => {
+    const draws = fixtureDraws();
+    const d3084 = draws[draws.length - 1] as Draw;
+    writeSnapshot(dir, 'megasena', [d3084], {
+      lastFetchedAt: d3084.source.fetchedAt,
+      checkedAt: d3084.source.fetchedAt,
+      partialContests: [],
+      unverifiedContests: [],
+      command: 'ingest',
+      generator: '1',
+    });
+    const drawsFile = join(dir, 'megasena', 'draws.json');
+    const metaFile = join(dir, 'megasena', 'meta.json');
+    const beforeDraws = readFileSync(drawsFile, 'utf8');
+    const beforeMeta = readFileSync(metaFile, 'utf8');
+    // checkedAt fora do formato ISO → IsoDateTime do manifesto rejeita:
+    expect(() =>
+      writeSnapshot(dir, 'megasena', [{ ...d3084, contest: 3085, drawDate: '2026-11-12' }], {
+        lastFetchedAt: d3084.source.fetchedAt,
+        checkedAt: 'data-invalida',
+        partialContests: [],
+        unverifiedContests: [],
+        command: 'ingest',
+        generator: '1',
+      }),
+    ).toThrow(SnapshotCorruptError);
+    // draws.json e meta.json byte-a-byte IGUAIS (antes, draws.json era
+    // publicado antes da validação do meta → leitura ficaria fail-closed):
+    expect(readFileSync(drawsFile, 'utf8')).toBe(beforeDraws);
+    expect(readFileSync(metaFile, 'utf8')).toBe(beforeMeta);
+    // e nenhum resíduo .tmp-:
+    expect(readdirSync(join(dir, 'megasena')).filter((f) => f.includes('.tmp-'))).toEqual([]);
+  });
+
+  it('N2: draws fora do schema (dezena 61) é recusado ANTES de qualquer rename', () => {
+    const draws = fixtureDraws();
+    const d3084 = draws[draws.length - 1] as Draw;
+    const invalido = { ...d3084, numbers: [1, 2, 3, 4, 5, 61] };
+    expect(() =>
+      writeSnapshot(dir, 'megasena', [invalido], {
+        lastFetchedAt: d3084.source.fetchedAt,
+        checkedAt: d3084.source.fetchedAt,
+        partialContests: [],
+        unverifiedContests: [],
+        command: 'ingest',
+        generator: '1',
+      }),
+    ).toThrow(SnapshotCorruptError);
+    // nada foi criado (nem tmp, nem rename):
+    expect(readdirSync(join(dir, 'megasena')).filter((f) => f.startsWith('draws.json'))).toEqual(
+      [],
+    );
   });
 });
 
@@ -268,6 +340,73 @@ describe('store — lock (docs/09 §4.4)', () => {
     ).resolves.toBe('ok');
   });
 
+  it('N1: DOIS recuperadores concorrentes de lease expirado — só UM vira escritor', async () => {
+    const lockPath = join(dir, 'megasena', '.lock');
+    mkdirSync(join(dir, 'megasena'), { recursive: true });
+    writeFileSync(
+      lockPath,
+      JSON.stringify({
+        token: 'morto',
+        pid: 999_999_999,
+        hostname: hostname(),
+        startedAt: new Date(Date.now() - 30 * 60_000).toISOString(),
+        renewedAt: new Date(Date.now() - 20 * 60_000).toISOString(), // expirado
+        command: 'processo-morto',
+      }),
+      'utf8',
+    );
+    // Ambos os recuperadores veem o MESMO lease vencido com dono morto:
+    const outcomes = await Promise.allSettled([
+      withLock(dir, 'megasena', 'recuperador-1', async () => 'a', { isProcessAlive: () => false }),
+      withLock(dir, 'megasena', 'recuperador-2', async () => 'b', { isProcessAlive: () => false }),
+    ]);
+    const fulfilled = outcomes.filter((o) => o.status === 'fulfilled');
+    const rejected = outcomes.filter((o) => o.status === 'rejected');
+    expect(fulfilled).toHaveLength(1); // só um executa
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(LockBusyError);
+    // Sem resíduo de recuperação (.lock.expired-*) e o lock foi liberado:
+    const files = readdirSync(join(dir, 'megasena'));
+    expect(files.some((f) => f.startsWith('.lock.expired-'))).toBe(false);
+    expect(files).not.toContain('.lock');
+  });
+
+  it('N1: recuperador que PERDE o rename CAS recusa e NÃO toca no lock alheio', async () => {
+    const lockPath = join(dir, 'megasena', '.lock');
+    mkdirSync(join(dir, 'megasena'), { recursive: true });
+    writeFileSync(
+      lockPath,
+      JSON.stringify({
+        token: 'morto',
+        pid: 999_999_999,
+        hostname: hostname(),
+        startedAt: new Date(Date.now() - 30 * 60_000).toISOString(),
+        renewedAt: new Date(Date.now() - 20 * 60_000).toISOString(), // expirado
+        command: 'processo-morto',
+      }),
+      'utf8',
+    );
+    // Simula outro recuperador que JÁ moveu o lease vencido (nosso rename dá
+    // ENOENT): é exatamente a corrida de dois recuperadores — quem perde o
+    // CAS NUNCA vira escritor e deixa o lock do vencedor intacto.
+    fsMock.failRename = (source) => (source.endsWith('.lock') ? 'ENOENT' : null);
+    try {
+      await expect(
+        withLock(dir, 'megasena', 'recuperador-perdedor', async () => 'x', {
+          isProcessAlive: () => false,
+        }),
+      ).rejects.toThrow(LockBusyError);
+    } finally {
+      fsMock.failRename = null;
+    }
+    // O lease vencido segue INTACTO (nada apagado nem sobrescrito):
+    const lease = JSON.parse(readFileSync(lockPath, 'utf8')) as { token: string };
+    expect(lease.token).toBe('morto');
+    expect(readdirSync(join(dir, 'megasena')).some((f) => f.startsWith('.lock.expired-'))).toBe(
+      false,
+    );
+  });
+
   it('ALTO-2: lock de OUTRO host nunca é tomado', async () => {
     const lockPath = join(dir, 'megasena', '.lock');
     mkdirSync(join(dir, 'megasena'), { recursive: true });
@@ -364,6 +503,8 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
   fsMock.failRead = null;
   fsMock.fsyncError = null;
+  fsMock.failRename = null;
+  fsMock.closeCalls = 0;
 });
 
 const HOSTNAMES = new Set(['127.0.0.1']);
@@ -724,6 +865,32 @@ describe('MEDIO-3 — tryFsync por plataforma (mock)', () => {
       ).toThrow();
     } finally {
       fsMock.fsyncError = null;
+    }
+  });
+
+  it('N3: o descritor é FECHADO no finally mesmo quando fsync falha', async () => {
+    mockPlatform('linux');
+    fsMock.fsyncError = 'EIO';
+    try {
+      const draws = fixtureDraws();
+      const d3084 = draws[draws.length - 1] as Draw;
+      fsMock.closeCalls = 0;
+      expect(() =>
+        writeSnapshot(dir, 'megasena', [d3084], {
+          lastFetchedAt: '2026-11-12T15:00:00-03:00',
+          checkedAt: '2026-11-12T15:00:00-03:00',
+          partialContests: [],
+          unverifiedContests: [],
+          command: 'ingest',
+          generator: '1',
+        }),
+      ).toThrow();
+      // O fd do tmp que falhou no fsync foi fechado (antes, o close ficava
+      // depois do fsync no mesmo try e não era executado):
+      expect(fsMock.closeCalls).toBeGreaterThan(0);
+    } finally {
+      fsMock.fsyncError = null;
+      fsMock.closeCalls = 0;
     }
   });
 });

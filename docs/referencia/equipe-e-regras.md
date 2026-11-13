@@ -27,6 +27,10 @@ Fluxo: manager → adm-eng → op-logica; manager → adm-design → op-front; a
 - `docs/14` plano da Fase 03, `docs/15` UX da Fase 03 (quando existirem).
 - `docs/referencia/`: protótipo aprovado pelo usuário e pareceres.
 
+## Grafo de código (graphify)
+
+O repositório tem um grafo de conhecimento do código em `graphify-out/` (ignorado pelo git; `GRAPH_REPORT.md` resume módulos e nós mais conectados). Para dúvidas de **estrutura** (quem chama o quê, o que depende de um módulo), consulte antes de varrer arquivos: `graphify query "<pergunta>"` (ou `graphify path "A" "B"`, `graphify explain "X"`). O grafo cobre o código; as **decisões** estão em `docs/` e prevalecem sobre o grafo. Nós de documentos podem estar desatualizados. O manager atualiza o grafo (só código) ao fim de cada ciclo; não o reconstrua por conta própria.
+
 ## Regras de operação (valem para todos)
 
 1. Trabalhar só dentro do repositório; nunca apagar nada fora dele.

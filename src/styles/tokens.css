@@ -18,7 +18,10 @@
 
   /* Cores de estado (docs/03 §3) */
   --semantic-success: #15803d; /* Green 700 (AA sobre branco) */
-  --semantic-warning: #b45309; /* Amber 700 */
+  /* Amber 800: o par do aviso (text-warning sobre bg-warning/10) exige AA
+   * 4,5:1 em texto de 14px (banner stale axe). Amber 700 #b45309 dava
+   * ~4,2:1 sobre o fundo tingido — reprovado; #92400e dá ~5,8:1. */
+  --semantic-warning: #92400e;
   --semantic-danger: #b91c1c; /* Red 700 */
   --semantic-on-success: #ffffff; /* texto sobre bg-success (claro) */
 
@@ -58,7 +61,9 @@
     --semantic-surface-muted: #172033; /* escurecido da paleta, sem cor fora do docs/02 */
 
     --semantic-success: #4ade80; /* Green 400 — AA sobre Slate 800 */
-    --semantic-warning: #fbbf24; /* Amber 400 */
+    /* Amber 400 sobre bg-warning/10 no escuro: ~9,7:1 (AA 4,5:1 ok) — medido
+     * pelo teste de contraste dos tokens. */
+    --semantic-warning: #fbbf24;
     --semantic-danger: #f87171; /* Red 400 */
     --semantic-on-success: #0f172a; /* texto sobre bg-success (escuro) */
 

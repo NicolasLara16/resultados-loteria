@@ -110,7 +110,11 @@ test.describe('MEDIO-2: sentinela de aposta nas duas rotas de conferência', () 
       // Navegação de DOCUMENTO a partir de página informativa (CTA da home).
       await page.goto('/');
       await marcarDocumentoSuporte(page);
-      const cta = page.locator('main a', { hasText: 'Conferir apostas' }).first();
+      const cta = page
+        .locator('main a', {
+          hasText: rota === '/mega-sena/conferir' ? 'Conferir Mega-Sena' : 'Conferir apostas',
+        })
+        .first();
       await Promise.all([page.waitForURL(rota), cta.click()]);
       await expect(page).toHaveURL(`http://${HOST_LOCAL}:3000${rota}`);
 
@@ -135,10 +139,11 @@ test.describe('MEDIO-2: sentinela de aposta nas duas rotas de conferência', () 
 
       await page.goto('/');
       await marcarDocumentoSuporte(page);
-      await Promise.all([
-        page.waitForURL(rota),
-        page.locator('main a', { hasText: 'Conferir apostas' }).first().click(),
-      ]);
+      const cta =
+        rota === '/mega-sena/conferir'
+          ? page.locator('main a', { hasText: 'Conferir Mega-Sena' }).first()
+          : page.locator('main a', { hasText: 'Conferir apostas' }).first();
+      await Promise.all([page.waitForURL(rota), cta.click()]);
       await marcarSentinela(page);
 
       // De volta ao informativo (documento completo, B1/D21).

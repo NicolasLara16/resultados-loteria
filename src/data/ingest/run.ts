@@ -212,7 +212,7 @@ async function persist(
 ): Promise<PersistOutcome> {
   let lastFetchedAt = '';
   try {
-    await withLock(options.dataDir, options.lottery, 'persist', async () => {
+    await withLock(options.dataDir, options.lottery, 'persist', async (token) => {
       const existing = readExisting(options.dataDir, options.lottery);
       const merged = mergeDraws(existing.draws, incoming);
       if (merged.officialChanged) {
@@ -235,6 +235,11 @@ async function persist(
           total: merged.draws.length,
         });
         return;
+      }
+      // ALTO-2 (reavaliação N1): o token no arquivo ainda é o NOSSO antes de
+      // gravar — lock perdido/roubado aborta SEM escrever (LockLostError).
+      if (!lockIsOurs(options.dataDir, options.lottery, token)) {
+        throw new LockLostError(`lock de ${options.lottery} perdido antes de gravar (persist)`);
       }
       const partial = merged.draws.filter((d) => d.status === 'parcial').map((d) => d.contest);
       const unverified = merged.draws

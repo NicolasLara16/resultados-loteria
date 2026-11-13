@@ -94,3 +94,67 @@ describe('contraste dos tokens do volante (parecer B4)', () => {
     expect(css).not.toMatch(/--semantic-lottery-lotomania:\s*#d9660b/i);
   });
 });
+
+/**
+ * Par do banner de aviso (StaleBanner/FallbackWarning): `text-warning` sobre
+ * `bg-warning/10` (10% do warning sobre o fundo da página). WCAG 1.4.3 AA =
+ * 4,5:1 para texto de 14px; a borda (não-texto, WCAG 1.4.11) exige 3:1.
+ * O par claro era Amber 700 #b45309 (~4,2:1) e reprovava no axe.
+ */
+describe('contraste do par do banner de aviso (text-warning sobre bg-warning/10)', () => {
+  const css = readFileSync(CAMINHO_TOKENS, 'utf8');
+
+  function extrairToken(nome: string, secao: 'root' | 'dark'): string {
+    const idxDark = css.indexOf('prefers-color-scheme: dark');
+    const idxTheme = css.indexOf('@theme inline {');
+    const bloco =
+      secao === 'dark'
+        ? css.slice(idxDark, idxTheme)
+        : css.slice(0, Math.min(idxDark === -1 ? Infinity : idxDark, idxTheme));
+    const m = bloco.match(new RegExp(`--semantic-${nome}:\\s*(#[0-9a-fA-F]{6})`));
+    expect(m?.[1], `token --semantic-${nome} (${secao}) deve existir`).toBeTruthy();
+    return m![1]!;
+  }
+
+  /** Mistura alpha do fg sobre o bg (o que o navegador compõe em bg-warning/10). */
+  function blend(fg: string, alpha: number, bg: string): string {
+    const mix = (f: number, b: number): string =>
+      Math.round(alpha * f + (1 - alpha) * b)
+        .toString(16)
+        .padStart(2, '0');
+    const f = fg.replace('#', '');
+    const b = bg.replace('#', '');
+    const canais = [0, 2, 4].map((i) =>
+      mix(parseInt(f.slice(i, i + 2), 16), parseInt(b.slice(i, i + 2), 16)),
+    );
+    return `#${canais.join('')}`;
+  }
+
+  it('texto do aviso >= 4,5:1 e borda >= 3:1, no CLARO e no ESCURO', () => {
+    const warningClaro = extrairToken('warning', 'root');
+    const bgClaro = extrairToken('bg', 'root');
+    const warningEscuro = extrairToken('warning', 'dark');
+    const bgEscuro = extrairToken('bg', 'dark');
+
+    for (const [tema, warning, bg] of [
+      ['claro', warningClaro, bgClaro],
+      ['escuro', warningEscuro, bgEscuro],
+    ] as const) {
+      const fundoTingido = blend(warning, 0.1, bg);
+      const texto = contraste(warning, fundoTingido);
+      expect(
+        texto,
+        `${tema}: text-warning (${warning}) sobre bg-warning/10 (${fundoTingido}) = ${texto.toFixed(2)}:1`,
+      ).toBeGreaterThanOrEqual(4.5);
+      const borda = contraste(warning, bg);
+      expect(
+        borda,
+        `${tema}: border-warning (${warning}) sobre o fundo (${bg}) = ${borda.toFixed(2)}:1`,
+      ).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('o warning claro NÃO é mais o Amber 700 #b45309 que reprovava no axe (~4,2:1)', () => {
+    expect(css).not.toMatch(/--semantic-warning:\s*#b45309/i);
+  });
+});

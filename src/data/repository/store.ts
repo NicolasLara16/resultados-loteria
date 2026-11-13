@@ -227,30 +227,49 @@ export interface WriteMetaInput {
 }
 
 /**
- * fsync do arquivo/diretório (docs/13, MEDIO-3): em Linux/outros sistemas o
- * erro é PROPAGADO (durabilidade exigida na VPS). Apenas em `win32` o erro é
- * absorvido — e SOMENTE para os códigos conhecidos de fsync de diretório
- * (EPERM/EISDIR/EINVAL); outros erros também propagam no Windows.
+ * fsync do arquivo/diretório (docs/13, MEDIO-3; reavaliação N3): em
+ * Linux/outros sistemas o erro é PROPAGADO (durabilidade exigida na VPS).
+ * Apenas em `win32` o erro é absorvido — e SOMENTE para os códigos conhecidos
+ * de fsync de diretório (EPERM/EISDIR/EINVAL); outros erros também propagam no
+ * Windows. O descritor é fechado em `finally`, mesmo quando `fsync` falha.
  */
 function tryFsync(path: string, mode: 'r' | 'r+'): void {
+  let fd: number | null = null;
+  let failure: unknown = null;
   try {
-    const fd = openSync(path, mode);
-    fsyncSync(fd);
-    closeSync(fd);
+    fd = openSync(path, mode);
+    try {
+      fsyncSync(fd);
+    } catch (err) {
+      failure = err; // o close NÃO substitui o erro do fsync
+    }
   } catch (err) {
-    const code = (err as { code?: string }).code;
+    failure = err; // openSync falhou: nada a fechar
+  } finally {
+    if (fd !== null) {
+      try {
+        closeSync(fd);
+      } catch (closeErr) {
+        failure ??= closeErr; // prioridade ao erro do fsync
+      }
+    }
+  }
+  if (failure !== null) {
+    const code = (failure as { code?: string }).code;
     const knownWindowsDirFsync = code === 'EPERM' || code === 'EISDIR' || code === 'EINVAL';
     if (process.platform === 'win32' && knownWindowsDirFsync) {
       return; // best-effort APENAS no Windows (dev local) e só nesses códigos
     }
-    throw err;
+    throw failure;
   }
 }
 
 /**
  * Gravação atômica do snapshot (docs/09 §4.4, passos 4–6):
- * `draws.json.tmp-<pid>` + fsync + rename, depois `meta.json` com o sha256 do
- * ARQUIVO GRAVADO, fsync do diretório e permissões 0750/0640.
+ * valida snapshot e manifesto por schema (N2) ANTES de qualquer rename;
+ * depois `draws.json.tmp-<pid>` e `meta.json.tmp-<pid>` + fsync, os renames e
+ * o fsync do diretório. O manifesto leva o sha256 do ARQUIVO GRAVADO e
+ * permissões 0750/0640.
  * Invariante (D23): snapshot da CLI ('1') SEM lacunas (count = last−first+1).
  */
 export function writeSnapshot(
@@ -283,11 +302,15 @@ export function writeSnapshot(
   }
 
   const body = JSON.stringify({ schemaVersion: 1, lottery, draws: ordered });
-  const tmpDraws = join(dir, `draws.json.tmp-${process.pid}`);
-  writeFileSync(tmpDraws, body, { encoding: 'utf8', mode: 0o640 });
-  tryFsync(tmpDraws, 'r+');
-  renameSync(tmpDraws, join(dir, 'draws.json'));
 
+  // N2 (docs/13, reavaliação): TODOS os insumos e o manifesto são validados
+  // ANTES de qualquer escrita/rename. Falha aqui NUNCA deixa um draws.json
+  // novo publicado com manifesto velho (o que derrubaria a leitura em
+  // fail-closed). Antes, draws.json era renomeado antes da validação do meta.
+  const bodyValidated = DrawSnapshotSchema.safeParse(JSON.parse(body));
+  if (!bodyValidated.success) {
+    throw new SnapshotCorruptError(`snapshot recusado pelo schema em ${lottery} (falha fechada)`);
+  }
   const meta: SnapshotManifest = {
     schemaVersion: 1,
     lottery,
@@ -306,9 +329,16 @@ export function writeSnapshot(
   if (!metaValidated.success) {
     throw new SnapshotCorruptError(`manifesto recusado pelo schema em ${lottery} (falha fechada)`);
   }
+
+  const tmpDraws = join(dir, `draws.json.tmp-${process.pid}`);
+  writeFileSync(tmpDraws, body, { encoding: 'utf8', mode: 0o640 });
+  tryFsync(tmpDraws, 'r+');
   const tmpMeta = join(dir, `meta.json.tmp-${process.pid}`);
   writeFileSync(tmpMeta, JSON.stringify(meta), { encoding: 'utf8', mode: 0o640 });
   tryFsync(tmpMeta, 'r+');
+
+  // Só depois de tudo validado e estável em tmp: os renames (seção crítica).
+  renameSync(tmpDraws, join(dir, 'draws.json'));
   renameSync(tmpMeta, join(dir, 'meta.json'));
 
   tryFsync(dir, 'r'); // fsync do diretório (Linux da VPS)
@@ -395,8 +425,9 @@ export function lockIsOurs(dataDir: string, lottery: LotteryId, token: string): 
  * ALTO-2): lease com TOKEN de posse (`randomUUID` + pid + hostname +
  * startedAt/renewedAt), criado com flag `wx`. Nunca toma lock só pela idade:
  * recupera apenas se o lease expirou (sem renovação) E o dono estiver
- * COMPROVADAMENTE morto (mesmo host e `process.kill(pid,0)` → ESRCH); host
- * diferente ou dúvida → recusa pedindo intervenção manual. Renova
+ * COMPROVADAMENTE morto (mesmo host e `process.kill(pid,0)` → ESRCH), por
+ * rename atômico (CAS — só um recuperador vence; N1). Host diferente ou
+ * dúvida → recusa pedindo intervenção manual. Renova
  * periodicamente (heartbeat) e no `finally` libera SOMENTE se o token do
  * arquivo ainda for o nosso.
  */
@@ -422,36 +453,62 @@ export async function withLock<T>(
   }
 
   function acquire(): void {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        writeLease(lockPath, command, token);
-        return;
-      } catch (err) {
-        const code = (err as { code?: string }).code;
-        if (code !== 'EEXIST') {
-          throw err;
-        }
-        const lease = readLease(lockPath);
-        if (lease === null) {
-          throw new LockBusyError(
-            `lock de ${lottery} com conteúdo irreconhecível — intervenção manual necessária (código 5)`,
-          );
-        }
-        if (lease.hostname !== hostname()) {
-          throw new LockBusyError(
-            `lock de ${lottery} pertence a outro host (${lease.hostname}) — intervenção manual necessária (código 5)`,
-          );
-        }
-        const expired = Date.now() - Date.parse(lease.renewedAt) > LOCK_LEASE_MS;
-        if (!expired || alive(lease.pid)) {
-          throw new LockBusyError(`lock de ${lottery} ocupado (código 5)`);
-        }
-        // Lease expirado E dono comprovadamente morto no MESMO host: tomar.
-        rmSync(lockPath, { force: true });
-        continue;
+    try {
+      writeLease(lockPath, command, token);
+      return;
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      if (code !== 'EEXIST') {
+        throw err;
       }
     }
-    throw new LockBusyError(`lock de ${lottery} ocupado (código 5)`);
+    const lease = readLease(lockPath);
+    if (lease === null) {
+      throw new LockBusyError(
+        `lock de ${lottery} com conteúdo irreconhecível — intervenção manual necessária (código 5)`,
+      );
+    }
+    if (lease.hostname !== hostname()) {
+      throw new LockBusyError(
+        `lock de ${lottery} pertence a outro host (${lease.hostname}) — intervenção manual necessária (código 5)`,
+      );
+    }
+    const expired = Date.now() - Date.parse(lease.renewedAt) > LOCK_LEASE_MS;
+    if (!expired || alive(lease.pid)) {
+      throw new LockBusyError(`lock de ${lottery} ocupado (código 5)`);
+    }
+    // Lease expirado E dono comprovadamente morto no MESMO host: recuperação
+    // ATÔMICA (docs/13, reavaliação N1). O rename é o compare-and-swap: só o
+    // recuperador que CONSEGUIR mover o lease vencido vira escritor; quem
+    // receber ENOENT perdeu a corrida para outro recuperador (que já removeu
+    // o arquivo) e recusa com código 5. Antes (read → rmSync → wx), dois
+    // recuperadores simultâneos podiam apagar o lease recém-escrito um do
+    // outro e AMBOS virarem escritores.
+    const expiredPath = `${lockPath}.expired-${randomUUID()}`;
+    let renamed = false;
+    try {
+      renameSync(lockPath, expiredPath);
+      renamed = true;
+      writeLease(lockPath, command, token); // wx: caminho livre pelo NOSSO rename
+      return;
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      if (renamed && code === 'EEXIST') {
+        // Outro processo escreveu um lease NOVO entre o nosso rename e o
+        // nosso write: ele é o dono; o nosso token NUNCA chegou a valer.
+        throw new LockBusyError(`lock de ${lottery} ocupado (código 5)`);
+      }
+      if (!renamed) {
+        // ENOENT: outro recuperador já moveu o lease vencido (o lock novo
+        // dele está no lugar); erro de I/O: recusa, intervenção manual.
+        throw new LockBusyError(`lock de ${lottery} ocupado (código 5)`);
+      }
+      throw err;
+    } finally {
+      if (renamed) {
+        rmSync(expiredPath, { force: true }); // sem resíduo de recuperação
+      }
+    }
   }
 
   function release(): void {
