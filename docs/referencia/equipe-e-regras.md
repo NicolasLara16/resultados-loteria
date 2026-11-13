@@ -46,4 +46,9 @@ O repositório tem um grafo de conhecimento do código em `graphify-out/` (ignor
 
 ## Estado de referência
 
-Atualizado pelo manager em 13/11/2026: Mega-Sena MVP funcional; N0/N1 (motor genérico) concluídos; correções do `docs/13` entregues pelo op-logica; pendentes: teste de rede com aposta sentinela nas duas rotas, reavaliação do auditor-seg, correção de 2 testes dependentes da data, Fase 03 (plano em elaboração).
+Atualizado pelo manager em 13/11/2026 (fim do dia): Fase 02 fechada (docs/16). Fase 03 em andamento, commit `753d0f5` = ciclo 3.1 etapas 0 (sitemap D35) e A (regras e fixtures de Lotofácil/Quina/Lotomania, `enabled:false`), aprovado pelo adm-eng.
+- **3.1-B/Quina em curso, SEM commit** (árvore suja): op-logica (Antigravity, Terminal 6) alterou core/caixa-schema, adapt-common, quina/adapter, src/data/**, scripts/ingest.ts e testes; adm-eng adicionou `@vitest/coverage-v8` (D43, `npm run test:coverage`, meta 95% stmts/linhas e 90% branches em `src/lotteries/**`, base 88,5%).
+- **Problema aberto:** a rodada de cobertura do op-logica travou (vitest com `--coverage` pendurado desde 16:58 e 17:25 de 13/11; provável teste novo em `core/check.test.ts` em loop). Processos vitest órfãos podem estar vivos e prendem o diretório `coverage`: conferir `Get-CimInstance Win32_Process` por `vitest`, encerrar com autorização do usuário, achar o teste que trava (rodar com timeout) e corrigir antes de commitar.
+- **Limite OpenCode Go:** o plano semanal esgotou (reinicia 15/11 20:59); op-logica e op-front OpenCode inativos. op-logica atual = Antigravity (Terminal 6); worker novo exige `worker-start`, o Orca não reenvia a dispatch encerrado.
+- **F8** (captura de payload parcial, só entre 20:00 e 21:30 BRT, até 3 GETs, lotofacil->quina->diadesorte, `tests/fixtures/<id>/<n>.caixa.partial.json`) NÃO foi feita em 13/11; refazer em outra noite.
+- Pendências: 3.1-B Lotofácil e Lotomania (um PR por modalidade, D34, D42 remove duplicata em config.ts), validações adm-design/auditor-seg do ciclo 3.1, ciclos 3.2–3.4, relatório final; backfill continua suspenso (D36); graphify atualizado (código) em 13/11.
