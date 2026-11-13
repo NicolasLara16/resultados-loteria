@@ -8,12 +8,12 @@
  * Flags:    --lottery=<id> (allowlist, obrigatória) · --dry-run ·
  *           --data-dir=<abs> (default $DATA_DIR) · --now=<ISO> (só teste) ·
  *           --number=N (contest) · --from-api --start=A --end=B (backfill) ·
- *           --force --i-know-the-owner-is-dead (unlock, docs/09 §4.2)
+ *           --force --expect-token=<token> (unlock, docs/09 §4.2)
  *
  * Códigos de saída (docs/09 §4.5): 0 ok · 2 fontes falharam · 3 payload
  * rejeitado/dado oficial alterado · 4 snapshot corrompido · 5 lock ocupado ·
- * 64 uso inválido (inclusive recusa do `unlock` sem --force ou com dono
- * vivo no mesmo host). stdout: uma linha JSON por evento; a última é
+ * 64 uso inválido (recusa do `unlock` sem --force/--expect-token ou com dono
+ * vivo no mesmo host; o 5 também cobre token divergente no unlock). stdout: uma linha JSON por evento; a última é
  * `ingest.summary`.
  */
 
@@ -120,7 +120,10 @@ async function main(argv: readonly string[]): Promise<number> {
       case 'unlock':
         return await runUnlock(options, {
           force: flags.get('force') === true,
-          iKnowOwnerIsDead: flags.get('i-know-the-owner-is-dead') === true,
+          expectToken:
+            typeof flags.get('expect-token') === 'string'
+              ? (flags.get('expect-token') as string)
+              : undefined,
         });
       case 'backfill': {
         if (flags.get('from-api') !== true) {

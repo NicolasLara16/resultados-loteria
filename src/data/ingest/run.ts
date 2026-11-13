@@ -18,11 +18,12 @@ import {
   adaptCommunityMegaSena,
 } from '../../lotteries/megasena/adapter';
 import {
+  forceRemoveLockWithToken,
   isProcessAlive,
+  lockAgeSeconds,
   lockIsOurs,
   readExisting,
   readLockLease,
-  removeLockFile,
   withLock,
   mergeDraws,
   writeSnapshot,
@@ -599,18 +600,21 @@ export async function runReconcile(
 
 /**
  * `unlock`: comando EXPLÍCITO de OPERADOR para lock órfão (docs/09 §4.2;
- * reauditoria N1 — a recuperação automática foi ELIMINADA: fail-closed).
- * Sem lock: código 0, nada a fazer. Com lock: mostra pid/host/idade/token de
- * quem detém. Sem --force RECUSA (código 64) sem tocar no arquivo — a
- * remoção nunca é automática. Com --force remove, EXCETO se o lease for do
- * MESMO host com pid VIVO, caso em que exige também
- * `--i-know-the-owner-is-dead` (evita derrubar uma ingestão em execução);
- * de outro host não há como checar o pid, e o --force já é a decisão do
- * operador.
+ * reauditoria N1 + veredito final: a recuperação automática foi ELIMINADA e o
+ * caminho do operador também é à prova de corrida). Sem lock: código 0. Com
+ * lock: mostra pid/host/idade/token de quem detém. Sem --force RECUSA
+ * (código 64) sem tocar no arquivo — remoção nunca é automática. Com
+ * `--force --expect-token=<token>`:
+ * - dono com pid VIVO no MESMO host → RECUSA SEMPRE (código 64, sem
+ *   exceção — finalize o processo; quiescência do cron é obrigatória, §4.4);
+ * - token conferido no ARQUIVO MOVIDO (rename atômico para
+ *   `lock.unlocking-<uuid>`): bate → remove; diverge → devolve sem
+ *   sobrescrever e sai com código 5 (nada removido) — dois unlocks
+ *   concorrentes: só um remove, nenhum apaga lease novo.
  */
 export async function runUnlock(
   options: CliOptions,
-  flags: { force?: boolean; iKnowOwnerIsDead?: boolean } = {},
+  flags: { force?: boolean; expectToken?: string } = {},
 ): Promise<number> {
   const log = createLogger();
   const summary = (exitCode: number): void => {
@@ -629,10 +633,7 @@ export async function runUnlock(
     summary(EXIT_OK);
     return EXIT_OK;
   }
-  const renewedMs = Date.parse(lease.renewedAt);
-  const ageSeconds = Number.isFinite(renewedMs)
-    ? Math.max(0, Math.round((Date.now() - renewedMs) / 1000))
-    : -1;
+  const ageSeconds = lockAgeSeconds(options.dataDir, options.lottery); // mtime = última renovação
   log('unlock.info', {
     lottery: options.lottery,
     pid: lease.pid,
@@ -641,34 +642,54 @@ export async function runUnlock(
     startedAt: lease.startedAt,
     renewedAt: lease.renewedAt,
     ageSeconds,
-    tokenPrefix: `${lease.token.slice(0, 8)}…`,
+    token: lease.token, // o operador precisa dele para --expect-token
   });
   if (flags.force !== true) {
     log('unlock.refused', {
       lottery: options.lottery,
-      reason: 'remoção nunca é automática: passe --force para remover o lock órfão',
+      reason: 'remoção nunca é automática: passe --force --expect-token=<token> para remover',
     });
     summary(EXIT_USAGE);
     return EXIT_USAGE;
   }
-  if (
-    lease.hostname === hostname() &&
-    isProcessAlive(lease.pid) &&
-    flags.iKnowOwnerIsDead !== true
-  ) {
+  if (typeof flags.expectToken !== 'string' || flags.expectToken.length === 0) {
+    log('unlock.refused', {
+      lottery: options.lottery,
+      reason: '--expect-token=<token> é OBRIGATÓRIO com --force (conferência no arquivo movido)',
+    });
+    summary(EXIT_USAGE);
+    return EXIT_USAGE;
+  }
+  if (lease.hostname === hostname() && isProcessAlive(lease.pid)) {
+    // Veredito final: recusa SEMPRE, sem exceção — se o dono está vivo no
+    // mesmo host, o caminho certo é finalizar o processo (com quiescência do
+    // cron, docs/09 §4.4), nunca remover o lock por baixo dele.
     log('unlock.refused', {
       lottery: options.lottery,
       pid: lease.pid,
-      reason: 'dono vivo no MESMO host: confirme com --i-know-the-owner-is-dead',
+      reason: 'dono com pid VIVO no MESMO host: recusa sempre; finalize o processo',
     });
     summary(EXIT_USAGE);
     return EXIT_USAGE;
   }
-  removeLockFile(options.dataDir, options.lottery);
-  log('unlock.removed', {
+  const result = await forceRemoveLockWithToken(
+    options.dataDir,
+    options.lottery,
+    flags.expectToken,
+  );
+  if (result === 'token-changed') {
+    log('unlock.refused', {
+      lottery: options.lottery,
+      reason: 'token DIVERGE do arquivo movido (lock trocado durante o unlock); nada foi removido',
+    });
+    summary(EXIT_LOCK_BUSY);
+    return EXIT_LOCK_BUSY;
+  }
+  log(result === 'removed' ? 'unlock.removed' : 'unlock.none', {
     lottery: options.lottery,
     pid: lease.pid,
     hostname: lease.hostname,
+    note: result === 'removed' ? undefined : 'lock já não existia (outro operador agiu antes)',
   });
   summary(EXIT_OK);
   return EXIT_OK;

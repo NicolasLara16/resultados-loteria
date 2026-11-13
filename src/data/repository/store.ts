@@ -9,12 +9,16 @@
 import { createHash } from 'node:crypto';
 import {
   closeSync,
+  existsSync,
   fsyncSync,
+  linkSync,
   mkdirSync,
   openSync,
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -388,27 +392,93 @@ function readLease(lockPath: string): LockLease | null {
   }
 }
 
-function writeLease(lockPath: string, command: string, token: string): void {
-  const lease: LockLease = {
-    token,
-    pid: process.pid,
-    hostname: hostname(),
-    startedAt: new Date().toISOString(),
-    renewedAt: new Date().toISOString(),
-    command,
-  };
-  const fd = openSync(lockPath, 'wx'); // O_EXCL
-  writeFileSync(fd, JSON.stringify(lease), 'utf8');
-  closeSync(fd);
+/** rmSync tolerante: na pior hipótese fica um resíduo único e inofensivo. */
+function rmSyncQuiet(path: string): void {
+  try {
+    rmSync(path, { force: true });
+  } catch {
+    // nome com randomUUID: resíduo único, não colide com ninguém
+  }
 }
 
-function renewLease(lockPath: string, token: string): void {
-  const lease = readLease(lockPath);
-  if (lease === null || lease.token !== token) {
-    return; // lock perdido: NÃO sobrescreve o alheio
+/**
+ * Devolve um arquivo movido ao lugar de origem SEM sobrescrever (veredito da
+ * reauditoria): `linkSync` é o CAS preferido — falha com EEXIST se o destino
+ * existir, nunca sobrescreve. Sem hardlink no filesystem, cai para rename
+ * com checagem de existência. Se o destino estiver ocupado, o arquivo que
+ * está lá é o lease atual válido e o movido — suplantado — é descartado.
+ */
+function restoreWithoutOverwrite(movedPath: string, originalPath: string): void {
+  try {
+    linkSync(movedPath, originalPath); // CAS: EEXIST se o destino existir
+    rmSyncQuiet(movedPath); // o conteúdo agora vive no destino
+    return;
+  } catch (err) {
+    if ((err as { code?: string }).code === 'EEXIST') {
+      rmSyncQuiet(movedPath); // destino ocupado pelo lease atual válido
+      return;
+    }
   }
-  lease.renewedAt = new Date().toISOString();
-  writeFileSync(lockPath, JSON.stringify(lease), 'utf8');
+  // Filesystem sem hardlink: rename de volta SOMENTE se o destino não existe.
+  if (existsSync(originalPath)) {
+    rmSyncQuiet(movedPath);
+    return;
+  }
+  try {
+    renameSync(movedPath, originalPath);
+  } catch {
+    rmSyncQuiet(movedPath);
+  }
+}
+
+/**
+ * Cria o arquivo de lease com `wx` (O_EXCL — toda a aquisição). O conteúdo é
+ * escrito uma ÚNICA vez; a renovação (heartbeat) é feita por `utimes` no
+ * próprio arquivo — NUNCA por reescrita de conteúdo (veredito da reauditoria:
+ * escrita por caminho OU pelo descritor pode sobrescrever um lease alheio
+ * trocado na janela; `utimes` só mexe no mtime, jamais no conteúdo).
+ */
+function createLeaseFile(lockPath: string, lease: LockLease): void {
+  const fd = openSync(lockPath, 'wx'); // O_EXCL
+  try {
+    writeFileSync(fd, JSON.stringify(lease), 'utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Renovação (heartbeat) por `utimes` NO PRÓPRIO arquivo: atualiza o mtime
+ * (a frescura real do lock) sem NUNCA alterar conteúdo — não sobrescreve um
+ * lease alheio trocado na janela, por nenhum método de troca (in-place ou
+ * unlink+criar). Melhor-esforço: ENOENT (roubado/removido) ou I/O apenas
+ * encerram este tique; `lockIsOurs` antes do persist segue como rede.
+ */
+function renewLeaseByMtime(lockPath: string): void {
+  try {
+    const now = new Date();
+    utimesSync(lockPath, now, now);
+  } catch {
+    // sem conteúdo alterado, sem exceção propagada
+  }
+}
+
+/**
+ * Idade do lock em segundos para MENSAGENS: o mtime do arquivo é a última
+ * renovação real (heartbeat via utimes); sem `stat`, cai para `renewedAt` do
+ * conteúdo. `-1` = indeterminável.
+ */
+export function lockAgeSeconds(dataDir: string, lottery: LotteryId): number {
+  const lockPath = join(dataDir, lottery, '.lock');
+  try {
+    return Math.max(0, Math.round((Date.now() - statSync(lockPath).mtimeMs) / 1000));
+  } catch {
+    const lease = readLease(lockPath);
+    const renewedMs = lease === null ? NaN : Date.parse(lease.renewedAt);
+    return Number.isFinite(renewedMs)
+      ? Math.max(0, Math.round((Date.now() - renewedMs) / 1000))
+      : -1;
+  }
 }
 
 /**
@@ -428,10 +498,13 @@ export function lockIsOurs(dataDir: string, lottery: LotteryId, token: string): 
  * vencido foi ELIMINADA porque cada mecanismo de tomada — rename, gate,
  * restore — abre outra corrida). Lock ocupado → a CLI FALHA com código 5
  * indicando quem detém (pid/host/idade), NUNCA toma o lock, nem vencido.
- * Renova periodicamente (heartbeat) SOMENTE o próprio lease e no `finally`
- * libera SOMENTE se o token do arquivo ainda for o nosso. Lock órfão
- * (processo morreu sem liberar) é resolvido pelo OPERADOR com
- * `ingest unlock --force` (docs/09 §4.2) — nunca automaticamente.
+ * Heartbeat = `utimes` NO PRÓPRIO arquivo (só mtime, nunca conteúdo —
+ * veredito final: não sobrescreve lease alheio trocado por nenhum método) e
+ * o `release` faz rename atômico para nome único e CONFERE o token no
+ * arquivo movido antes de apagar; token alheio é devolvido sem sobrescrever.
+ * Lock órfão (processo morreu sem liberar) é resolvido pelo OPERADOR com
+ * `ingest unlock --force --expect-token=<token>` (docs/09 §4.2) — nunca
+ * automaticamente.
  */
 export async function withLock<T>(
   dataDir: string,
@@ -442,12 +515,20 @@ export async function withLock<T>(
 ): Promise<T> {
   const lockPath = join(dataDir, lottery, '.lock');
   mkdirSync(join(dataDir, lottery), { recursive: true });
-  const token = randomUUID();
+  const now = new Date().toISOString();
+  const lease: LockLease = {
+    token: randomUUID(),
+    pid: process.pid,
+    hostname: hostname(),
+    startedAt: now,
+    renewedAt: now, // conteúdo é escrito UMA vez; frescura real = mtime (heartbeat)
+    command,
+  };
   acquire();
   const heartbeatMs = opts.heartbeatMs ?? HEARTBEAT_DEFAULT_MS;
-  const heartbeat = setInterval(() => renewLease(lockPath, token), heartbeatMs);
+  const heartbeat = setInterval(() => renewLeaseByMtime(lockPath), heartbeatMs);
   try {
-    return await fn(token);
+    return await fn(lease.token);
   } finally {
     clearInterval(heartbeat);
     release();
@@ -455,56 +536,98 @@ export async function withLock<T>(
 
   function acquire(): void {
     try {
-      writeLease(lockPath, command, token);
+      createLeaseFile(lockPath, lease);
       return;
     } catch (err) {
-      const code = (err as { code?: string }).code;
-      if (code !== 'EEXIST') {
+      if ((err as { code?: string }).code !== 'EEXIST') {
         throw err;
       }
     }
-    const lease = readLease(lockPath);
-    if (lease === null) {
+    const current = readLease(lockPath);
+    if (current === null) {
       throw new LockBusyError(
-        `lock de ${lottery} presente mas ilegível — intervenção manual: 'ingest unlock --force' (docs/09 §4.2) (código 5)`,
+        `lock de ${lottery} presente mas ilegível — intervenção manual: 'ingest unlock --force --expect-token' (docs/09 §4.2) (código 5)`,
       );
     }
-    const renewedMs = Date.parse(lease.renewedAt);
-    const ageSeconds = Number.isFinite(renewedMs)
-      ? Math.max(0, Math.round((Date.now() - renewedMs) / 1000))
-      : -1;
-    const expired = renewedMs > 0 && Date.now() - renewedMs > LOCK_LEASE_MS;
+    const ageSeconds = lockAgeSeconds(dataDir, lottery);
+    const expired = ageSeconds >= 0 && ageSeconds * 1000 > LOCK_LEASE_MS;
     throw new LockBusyError(
-      `lock de ${lottery} ocupado por pid ${lease.pid} em ${lease.hostname} (lease ${
+      `lock de ${lottery} ocupado por pid ${current.pid} em ${current.hostname} (lease ${
         expired ? 'VENCIDO há' : 'renovado há'
-      } ${ageSeconds} s) — a CLI NUNCA toma lock alheio, nem vencido; se for órfão, use 'ingest unlock --force' (docs/09 §4.2) (código 5)`,
+      } ${ageSeconds} s) — a CLI NUNCA toma lock alheio, nem vencido; se for órfão, use 'ingest unlock --force --expect-token=<token>' (docs/09 §4.2) (código 5)`,
     );
   }
 
   function release(): void {
-    const lease = readLease(lockPath);
-    if (lease !== null && lease.token === token) {
-      rmSync(lockPath, { force: true }); // só o NOSSO lock é removido
+    // RELEASE por rename CAS (veredito da reauditoria): movemos o arquivo e
+    // conferimos o token no MOVIDO antes de apagar — nunca "ler + rmSync por
+    // caminho", que apaga o lease de outrem trocado na janela.
+    const releasedPath = `${lockPath}.releasing-${randomUUID()}`;
+    try {
+      renameSync(lockPath, releasedPath);
+    } catch {
+      return; // ENOENT (lock já não existe) ou I/O: nada nosso a apagar
     }
-    // token diferente (roubado/substituído): o lock alheio NÃO é apagado.
+    const moved = readLease(releasedPath);
+    if (moved !== null && moved.token === lease.token) {
+      rmSyncQuiet(releasedPath); // comprovadamente o NOSSO: removemos de verdade
+      return;
+    }
+    // Token não é o nosso (roubado/substituído): devolve SEM sobrescrever e
+    // NÃO apaga.
+    restoreWithoutOverwrite(releasedPath, lockPath);
   }
 }
 
 /**
  * Leitura do lease atual para o OPERADOR (`ingest unlock`, docs/09 §4.2):
- * mostra pid/host/idade de quem detém. `null` = sem lock.
+ * mostra pid/host/idade/token de quem detém. `null` = sem lock.
  */
 export function readLockLease(dataDir: string, lottery: LotteryId): LockLease | null {
   return readLease(join(dataDir, lottery, '.lock'));
 }
 
 /**
- * Remoção BRUTA do arquivo de lock — chamada SÓ pelo comando de operador
- * `ingest unlock --force` (docs/09 §4.2), NUNCA no caminho automático da
- * ingestão (reauditoria N1: fail-closed, sem recuperação automática).
+ * Remoção EXPLÍCITA do lock pelo OPERADOR (`ingest unlock --force
+ * --expect-token=<token>`, docs/09 §4.2) — NUNCA no caminho automático da
+ * ingestão. Rename atômico do lock para `lock.unlocking-<uuid>`, RELER o
+ * arquivo movido e conferir o token; só então apagar. Token divergente (o
+ * lock foi trocado na janela, inclusive por OUTRO unlock que venceu a
+ * corrida) → devolver SEM sobrescrever (link) e sinalizar 'token-changed'
+ * (a CLI sai com código 5). Fecha dois unlocks concorrentes: só quem move
+ * COMPROVADAMENTE o arquivo com o token esperado remove.
  */
-export function removeLockFile(dataDir: string, lottery: LotteryId): void {
-  rmSync(join(dataDir, lottery, '.lock'), { force: true });
+export function forceRemoveLockWithToken(
+  dataDir: string,
+  lottery: LotteryId,
+  expectedToken: string,
+  hooks?: {
+    /** SOMENTE TESTE: pausa entre ler o lease e o rename de remoção. */
+    beforeRename?: () => Promise<void> | void;
+  },
+): Promise<'removed' | 'gone' | 'token-changed'> {
+  const lockPath = join(dataDir, lottery, '.lock');
+  const unlockingPath = `${lockPath}.unlocking-${randomUUID()}`;
+  return (async () => {
+    if (hooks?.beforeRename) {
+      await hooks.beforeRename();
+    }
+    try {
+      renameSync(lockPath, unlockingPath);
+    } catch (err) {
+      if ((err as { code?: string }).code === 'ENOENT') {
+        return 'gone'; // outro operador/processo já removeu: nada a fazer
+      }
+      throw err;
+    }
+    const moved = readLease(unlockingPath);
+    if (moved !== null && moved.token === expectedToken) {
+      rmSyncQuiet(unlockingPath); // comprovadamente o token esperado
+      return 'removed';
+    }
+    restoreWithoutOverwrite(unlockingPath, lockPath); // devolve sem sobrescrever
+    return 'token-changed';
+  })();
 }
 
 /** sha256 hex de um texto (UTF-8) — mesmo algoritmo do read.ts. */

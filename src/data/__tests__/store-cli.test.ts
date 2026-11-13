@@ -9,7 +9,15 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { LookupAddress } from 'node:dns';
 import type { AddressInfo } from 'node:net';
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -68,6 +76,7 @@ import { adaptCaixaMegaSena } from '../../lotteries/megasena/adapter';
 import {
   LockBusyError,
   SnapshotCorruptError,
+  forceRemoveLockWithToken,
   mergeDraws,
   readExisting,
   sha256Hex,
@@ -233,7 +242,18 @@ describe('store — gravação atômica e manifesto (D23)', () => {
   });
 });
 
-/** Plantar um lease EXPIRADO com dono morto no MESMO host (cenário N1). */
+/** Deferred simples para pontos de pausa de interleaving (testes de corrida). */
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+/** Plantar um lease EXPIRADO com dono morto no MESMO host (cenário N1).
+ * O mtime é a frescura real (heartbeat via utimes), então ele também é
+ * envelhecido para o lease aparecer VENCIDO nas mensagens. */
 function writeExpiredDeadLease(lockPath: string, token: string): void {
   writeFileSync(
     lockPath,
@@ -247,6 +267,8 @@ function writeExpiredDeadLease(lockPath: string, token: string): void {
     }),
     'utf8',
   );
+  const old = new Date(Date.now() - 20 * 60_000);
+  utimesSync(lockPath, old, old); // mtime vencido (frescura = mtime)
 }
 
 describe('store — lock (docs/09 §4.4)', () => {
@@ -289,15 +311,20 @@ describe('store — lock (docs/09 §4.4)', () => {
       return token;
     });
     expect(firstToken).toBeDefined();
-    // O finally do primeiro NÃO apagou o lock alheio:
+    // O release (rename CAS: token alheio no movido → devolve sem sobrescrever)
+    // NÃO apagou o lock alheio:
     const afterRelease = JSON.parse(readFileSync(lockPath, 'utf8')) as { token: string };
     expect(afterRelease.token).toBe('token-roubado');
-    // e um novo `withLock` recusa o lease vencido de outrem SEM tomá-lo:
+    // e um novo `withLock` recusa o lease de outrem SEM tomá-lo:
     await expect(withLock(dir, 'megasena', 'novo-dono', async () => 'ok')).rejects.toThrow(
-      /VENCIDO há/,
+      LockBusyError,
     );
     const intact = JSON.parse(readFileSync(lockPath, 'utf8')) as { token: string };
     expect(intact.token).toBe('token-roubado'); // intacto, nunca tomado
+    // Sem resíduo do release (o movido foi devolvido ao lugar):
+    expect(readdirSync(join(dir, 'megasena')).some((f) => f.startsWith('.lock.releasing-'))).toBe(
+      false,
+    );
   });
 
   it('reauditoria N1: lease VENCIDO com dono morto no MESMO host NUNCA é tomado automaticamente', async () => {
@@ -346,9 +373,13 @@ describe('store — lock (docs/09 §4.4)', () => {
       },
       { heartbeatMs: 20 },
     );
-    // E o release (token ≠ nosso) NÃO apagou o lock alheio:
+    // E o release (token ≠ nosso no movido) NÃO apagou o lock alheio:
     const lease = JSON.parse(readFileSync(lockPath, 'utf8')) as { token: string };
     expect(lease.token).toBe('alheio');
+    // Sem resíduo do release (o movido foi devolvido ao lugar):
+    expect(readdirSync(join(dir, 'megasena')).some((f) => f.startsWith('.lock.releasing-'))).toBe(
+      false,
+    );
   });
 
   it('reauditoria N1: 8 promessas concorrentes reais sobre lease vencido — NENHUMA toma e nenhuma executa fn', async () => {
@@ -376,6 +407,77 @@ describe('store — lock (docs/09 §4.4)', () => {
     expect(files.some((f) => f.startsWith('.lock.recovery'))).toBe(false);
   });
 
+  it('veredito final: DOIS unlocks concorrentes (interleaving com gancho) — só um remove, nenhum apaga lease novo', async () => {
+    const lockPath = join(dir, 'megasena', '.lock');
+    writeExpiredDeadLease(lockPath, 'orfao-T0');
+    const aRead = deferred();
+    const aDone = deferred();
+    const results: Array<'removed' | 'gone' | 'token-changed'> = [];
+
+    // Operador A: lê o lease T0 e renomeia/confere/remove.
+    const promiseA = forceRemoveLockWithToken(dir, 'megasena', 'orfao-T0', {
+      beforeRename: () => {
+        aRead.resolve(); // sinaliza que A já leu
+      },
+    }).then((r) => {
+      results.push(r);
+      aDone.resolve(); // A terminou (removeu)
+      return r;
+    });
+    await aRead.promise;
+
+    // Operador B: leu o MESMO lease T0, mas só renomeia DEPOIS de A terminar —
+    // o rename de B dá ENOENT (A já removeu): B remove NADA.
+    const promiseB = forceRemoveLockWithToken(dir, 'megasena', 'orfao-T0', {
+      beforeRename: async () => {
+        await aDone.promise;
+      },
+    }).then((r) => {
+      results.push(r);
+      return r;
+    });
+
+    const [resA, resB] = await Promise.all([promiseA, promiseB]);
+    expect([resA, resB].sort()).toEqual(['gone', 'removed']); // só UM remove
+    expect(results).toContain('removed');
+    expect(readdirSync(join(dir, 'megasena')).includes('.lock')).toBe(false);
+    // Nenhum resíduo de unlock:
+    expect(readdirSync(join(dir, 'megasena')).some((f) => f.startsWith('.lock.unlocking-'))).toBe(
+      false,
+    );
+  });
+
+  it('veredito final: unlock que move um lease NOVO de outrem (token diverge) o DEVOLVE intacto e não remove nada', async () => {
+    const lockPath = join(dir, 'megasena', '.lock');
+    writeExpiredDeadLease(lockPath, 'orfao-T0');
+    const outcome = await forceRemoveLockWithToken(dir, 'megasena', 'orfao-T0', {
+      beforeRename: () => {
+        // Um adquirente fresco publicou um lease NOVO na janela entre a
+        // leitura do operador e o rename: o rename vai mover ESSE arquivo.
+        writeFileSync(
+          lockPath,
+          JSON.stringify({
+            token: 'lease-novo-de-outrem',
+            pid: process.pid,
+            hostname: hostname(),
+            startedAt: new Date().toISOString(),
+            renewedAt: new Date().toISOString(),
+            command: 'outro',
+          }),
+          'utf8',
+        );
+      },
+    });
+    expect(outcome).toBe('token-changed');
+    // O lease NOVO de outrem está INTACTO no lugar (devolvido sem sobrescrever):
+    expect((JSON.parse(readFileSync(lockPath, 'utf8')) as { token: string }).token).toBe(
+      'lease-novo-de-outrem',
+    );
+    expect(readdirSync(join(dir, 'megasena')).some((f) => f.startsWith('.lock.unlocking-'))).toBe(
+      false,
+    );
+  });
+
   it('ALTO-2: lock de OUTRO host nunca é tomado', async () => {
     const lockPath = join(dir, 'megasena', '.lock');
     mkdirSync(join(dir, 'megasena'), { recursive: true });
@@ -396,7 +498,7 @@ describe('store — lock (docs/09 §4.4)', () => {
     );
   });
 
-  it('reauditoria N1: heartbeat renova SOMENTE o próprio lease (renewedAt avança)', async () => {
+  it('veredito final: heartbeat renova o PRÓPRIO lease via utimes (mtime avança, conteúdo inalterado)', async () => {
     const lockPath = join(dir, 'megasena', '.lock');
     mkdirSync(join(dir, 'megasena'), { recursive: true });
     await withLock(
@@ -404,12 +506,13 @@ describe('store — lock (docs/09 §4.4)', () => {
       'megasena',
       'com-heartbeat',
       async () => {
-        const before = (JSON.parse(readFileSync(lockPath, 'utf8')) as { renewedAt: string })
-          .renewedAt;
+        const contentBefore = readFileSync(lockPath, 'utf8');
+        const mtimeBefore = statSync(lockPath).mtimeMs;
         await new Promise((resolve) => setTimeout(resolve, 80)); // heartbeat de 20 ms
-        const after = (JSON.parse(readFileSync(lockPath, 'utf8')) as { renewedAt: string })
-          .renewedAt;
-        expect(new Date(after).getTime()).toBeGreaterThanOrEqual(new Date(before).getTime());
+        const mtimeAfter = statSync(lockPath).mtimeMs;
+        // O mtime (frescura real) avança e o CONTEÚDO nunca é reescrito:
+        expect(mtimeAfter).toBeGreaterThanOrEqual(mtimeBefore);
+        expect(readFileSync(lockPath, 'utf8')).toBe(contentBefore);
       },
       { heartbeatMs: 20 },
     );
@@ -606,50 +709,81 @@ describe('CLI — unlock (lock órfão: SÓ operador, nunca automático)', () =>
     );
   }
 
+  function lockToken(lockPath: string): string {
+    return (JSON.parse(readFileSync(lockPath, 'utf8')) as { token: string }).token;
+  }
+
   it('sem lock: código 0, nada a fazer', async () => {
-    const code = await runUnlock(options(dir), { force: true });
+    const code = await runUnlock(options(dir), { force: true, expectToken: 'x' });
     expect(code).toBe(0);
   });
 
-  it('sem --force: mostra quem detém e RECUSA (código 64) sem tocar no arquivo', async () => {
+  it('sem --force: mostra quem detém (com o token) e RECUSA (código 64) sem tocar no arquivo', async () => {
     const lockPath = join(dir, 'megasena', '.lock');
     plantLease(lockPath, 'orfao', 999_999_999, hostname());
     const code = await runUnlock(options(dir), {});
     expect(code).toBe(64);
     // O lock órfão segue INTACTO (recusa não remove):
-    const lease = JSON.parse(readFileSync(lockPath, 'utf8')) as { token: string };
-    expect(lease.token).toBe('orfao');
+    expect(lockToken(lockPath)).toBe('orfao');
   });
 
-  it('--force com dono VIVO no MESMO host exige --i-know-the-owner-is-dead (senão recusa)', async () => {
+  it('--force SEM --expect-token recusa (código 64): a conferência do token é obrigatória', async () => {
+    const lockPath = join(dir, 'megasena', '.lock');
+    plantLease(lockPath, 'orfao', 999_999_999, hostname());
+    const code = await runUnlock(options(dir), { force: true });
+    expect(code).toBe(64);
+    expect(lockToken(lockPath)).toBe('orfao'); // nada tocado
+  });
+
+  it('veredito final: --force com dono VIVO no MESMO host RECUSA SEMPRE (sem exceção)', async () => {
     const lockPath = join(dir, 'megasena', '.lock');
     plantLease(lockPath, 'vivo-aqui', process.pid, hostname()); // pid vivo
-    const refused = await runUnlock(options(dir), { force: true });
-    expect(refused).toBe(64);
-    expect((JSON.parse(readFileSync(lockPath, 'utf8')) as { token: string }).token).toBe(
-      'vivo-aqui',
-    );
-    // Confirmação explícita do operador: aí sim remove.
-    const ok = await runUnlock(options(dir), {
+    // Nem --force, nem qualquer confirmação extra: dono vivo no mesmo host
+    // não é derrubado — o caminho é finalizar o processo.
+    const code = await runUnlock(options(dir), {
       force: true,
-      iKnowOwnerIsDead: true,
+      expectToken: 'vivo-aqui',
     });
-    expect(ok).toBe(0);
-    expect(readdirSync(join(dir, 'megasena')).includes('.lock')).toBe(false);
+    expect(code).toBe(64);
+    expect(lockToken(lockPath)).toBe('vivo-aqui'); // intacto
   });
 
-  it('--force com dono MORTO no mesmo host remove sem confirmação extra', async () => {
+  it('veredito final: --force --expect-token CORRETO com dono morto no mesmo host remove', async () => {
     const lockPath = join(dir, 'megasena', '.lock');
     plantLease(lockPath, 'orfao-morto', 999_999_999, hostname());
-    const code = await runUnlock(options(dir), { force: true });
+    const code = await runUnlock(options(dir), {
+      force: true,
+      expectToken: 'orfao-morto',
+    });
     expect(code).toBe(0);
     expect(readdirSync(join(dir, 'megasena')).includes('.lock')).toBe(false);
+    // Sem resíduo do rename de remoção:
+    expect(readdirSync(join(dir, 'megasena')).some((f) => f.startsWith('.lock.unlocking-'))).toBe(
+      false,
+    );
   });
 
-  it('--force com lease de OUTRO host remove (não há como checar o pid lá)', async () => {
+  it('veredito final: --force --expect-token DIVERGENTE NÃO remove (código 5) e o lease segue intacto', async () => {
+    const lockPath = join(dir, 'megasena', '.lock');
+    plantLease(lockPath, 'orfao-real', 999_999_999, hostname());
+    const code = await runUnlock(options(dir), {
+      force: true,
+      expectToken: 'token-errado-do-operador',
+    });
+    expect(code).toBe(5); // token diverge no arquivo movido → nada removido
+    expect(lockToken(lockPath)).toBe('orfao-real'); // devolvido intacto
+    expect(readdirSync(join(dir, 'megasena')).some((f) => f.startsWith('.lock.unlocking-'))).toBe(
+      false,
+    );
+  });
+
+  it('veredito final: --force --expect-token correto com lease de OUTRO host remove', async () => {
     const lockPath = join(dir, 'megasena', '.lock');
     plantLease(lockPath, 'remoto', 999_999_999, 'outra-vps.example');
-    const code = await runUnlock(options(dir), { force: true });
+    const code = await runUnlock(options(dir), {
+      force: true,
+      expectToken: 'remoto',
+    });
     expect(code).toBe(0);
     expect(readdirSync(join(dir, 'megasena')).includes('.lock')).toBe(false);
   });

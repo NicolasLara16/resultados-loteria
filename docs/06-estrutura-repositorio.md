@@ -147,6 +147,7 @@ Endurecimento do Coolify e da VPS (2FA, cadastro público desativado, SSH só po
 - **Rollback**: o Coolify mantém as imagens anteriores, e dá para fazer redeploy de um commit anterior.
 - **Recursos**: a VPS Always Free (até 4 OCPU / 24 GB arm64) é mais que suficiente. Limitar memória do container (por exemplo, 512 MB) para isolar.
 - **Monitoramento**: notificações do Coolify (falha de deploy/tarefa), `/api/health` com a idade do último concurso e um monitor externo gratuito de uptime opcional.
+- **Lock órfão (procedimento operacional, reauditoria N1/veredito final)**: a ingestão NUNCA toma lock alheio automaticamente (fail-closed, docs/09 §4.4). Para remover um lock órfão: (1) **PARAR o timer/cron de ingestão (quiescência)** no Coolify — desativar a Scheduled Task da ingestão; (2) `node dist/cli/scripts/ingest.js unlock --lottery=megasena` para ver pid/host/idade/**token** de quem detém; (3) se o pid estiver VIVO no mesmo host, `unlock` RECUSA SEMPRE (código 64, sem exceção) — finalize o processo/container; (4) só então `unlock --force --expect-token=<token lido>`, que remove somente se o token conferido no arquivo movido bater (dois unlocks concorrentes: no máximo um remove; token divergente → código 5, nada removido); (5) reativar a Scheduled Task. Nenhum passo é automático.
 
 ## 4. Itens criados agora
 Nenhum além dos documentos em `docs/`. A árvore de `src/` será criada no **C0**, após o aval do manager para o scaffold.
