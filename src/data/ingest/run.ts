@@ -236,15 +236,19 @@ async function persist(
         });
         return;
       }
+      // N1 (docs/13, reavaliação): os insumos do manifesto são computados
+      // ANTES da checagem de posse, que fica como ÚLTIMO passo antes da
+      // escrita — a janela entre checar e gravar fica mínima; a recuperação
+      // exclusiva do lock (store.ts) é quem fecha a janela em si.
+      const partial = merged.draws.filter((d) => d.status === 'parcial').map((d) => d.contest);
+      const unverified = merged.draws
+        .filter((d) => !d.source.verifiedOfficial)
+        .map((d) => d.contest);
       // ALTO-2 (reavaliação N1): o token no arquivo ainda é o NOSSO antes de
       // gravar — lock perdido/roubado aborta SEM escrever (LockLostError).
       if (!lockIsOurs(options.dataDir, options.lottery, token)) {
         throw new LockLostError(`lock de ${options.lottery} perdido antes de gravar (persist)`);
       }
-      const partial = merged.draws.filter((d) => d.status === 'parcial').map((d) => d.contest);
-      const unverified = merged.draws
-        .filter((d) => !d.source.verifiedOfficial)
-        .map((d) => d.contest);
       writeSnapshot(options.dataDir, options.lottery, merged.draws, {
         lastFetchedAt,
         checkedAt: new Date().toISOString(),

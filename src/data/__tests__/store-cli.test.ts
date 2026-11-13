@@ -232,6 +232,33 @@ describe('store — gravação atômica e manifesto (D23)', () => {
   });
 });
 
+/**
+ * Deferred simples para os pontos de pausa do interleaving controlado (N1).
+ */
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+/** Plantar um lease EXPIRADO com dono morto no MESMO host (cenário N1). */
+function writeExpiredDeadLease(lockPath: string, token: string): void {
+  writeFileSync(
+    lockPath,
+    JSON.stringify({
+      token,
+      pid: 999_999_999,
+      hostname: hostname(),
+      startedAt: new Date(Date.now() - 30 * 60_000).toISOString(),
+      renewedAt: new Date(Date.now() - 20 * 60_000).toISOString(), // expirado
+      command: 'processo-morto',
+    }),
+    'utf8',
+  );
+}
+
 describe('store — lock (docs/09 §4.4)', () => {
   it('segunda aquisição simultânea lança LockBusyError (código 5)', async () => {
     await withLock(dir, 'megasena', 'test', async () => {
@@ -405,6 +432,205 @@ describe('store — lock (docs/09 §4.4)', () => {
     expect(readdirSync(join(dir, 'megasena')).some((f) => f.startsWith('.lock.expired-'))).toBe(
       false,
     );
+  });
+
+  it('N1: interleaving CONTROLADO — B lê o lease morto, A recupera e publica o lease dele, e só ENTÃO B prossegue: B NUNCA move o lease novo de A e no máximo um executa fn', async () => {
+    const lockPath = join(dir, 'megasena', '.lock');
+    writeExpiredDeadLease(lockPath, 'morto');
+    const aReadLease = deferred(); // A leu o lease morto
+    const bReadLease = deferred(); // B leu o mesmo lease morto
+    const aReachedFn = deferred(); // A publicou o lease dele e está em fn
+    const bMayFinish = deferred();
+    let aTokenAtFn: string | null = null;
+    let bSawToken: string | null = null;
+    let bReachedRename = false;
+    let fnRuns = 0;
+
+    // A: lê o lease morto e PAUSA no gancho até B também ter lido; depois
+    // recupera (gate → move → confere → cria) e executa fn.
+    const writerA = withLock(
+      dir,
+      'megasena',
+      'A',
+      async () => {
+        fnRuns += 1;
+        aTokenAtFn = (JSON.parse(readFileSync(lockPath, 'utf8')) as { token: string }).token;
+        aReachedFn.resolve(); // o lease de A já está publicado no disco
+        await bMayFinish.promise; // A segura o lock até B tentar
+        return 'A';
+      },
+      {
+        isProcessAlive: () => false,
+        hooks: {
+          afterExpiredLease: async () => {
+            aReadLease.resolve();
+            await bReadLease.promise; // A só recupera DEPOIS de B ler o morto
+          },
+        },
+      },
+    );
+    await aReadLease.promise; // A já leu o MESMO lease vencido
+
+    // B: também lê o MESMO lease vencido, mas só prossegue com a recuperação
+    // DEPOIS de A ter publicado o lease dele — a interleaving do achado.
+    const attemptB = withLock(
+      dir,
+      'megasena',
+      'B',
+      async () => {
+        fnRuns += 1;
+        return 'B';
+      },
+      {
+        isProcessAlive: () => false,
+        hooks: {
+          afterExpiredLease: (lease) => {
+            bSawToken = lease.token;
+            bReadLease.resolve(); // libera A (B já leu o lease morto)
+            return aReachedFn.promise; // B só segue DEPOIS de A estar em fn
+          },
+          beforeRecoveryRename: () => {
+            bReachedRename = true;
+          },
+        },
+      },
+    );
+    await expect(attemptB).rejects.toThrow(LockBusyError);
+
+    // B leu o lease morto, mas NUNCA chegou ao rename: o lease NOVO de A está
+    // intacto no lugar (não foi movido por B) e o gate o rejeitou.
+    expect(bSawToken).toBe('morto');
+    expect(bReachedRename).toBe(false);
+    const lease = JSON.parse(readFileSync(lockPath, 'utf8')) as { token: string };
+    expect(lease.token).toBe(aTokenAtFn);
+    expect(fnRuns).toBe(1); // no máximo um executa fn
+    // Sem resíduo de recuperação nem gate pendurado:
+    const files = readdirSync(join(dir, 'megasena'));
+    expect(files.some((f) => f.startsWith('.lock.expired-'))).toBe(false);
+    expect(files.some((f) => f.startsWith('.lock.recovery'))).toBe(false);
+
+    bMayFinish.resolve();
+    await expect(writerA).resolves.toBe('A');
+    expect(readdirSync(join(dir, 'megasena')).includes('.lock')).toBe(false);
+  });
+
+  it('N1: rede de segurança (b) — lease NOVO de outrem entre a reconfirmação e o rename: o movido não é o lido; devolve SEM sobrescrever e aborta', async () => {
+    const lockPath = join(dir, 'megasena', '.lock');
+    writeExpiredDeadLease(lockPath, 'morto');
+    let otherToken = '';
+    await expect(
+      withLock(dir, 'megasena', 'tardio', async () => 'x', {
+        isProcessAlive: () => false,
+        hooks: {
+          beforeRecoveryRename: () => {
+            // Simula um adquirente que publicou o lease DELE na janela entre
+            // a nossa reconfirmação (sob o gate) e o nosso rename — o rename
+            // vai mover ESSE arquivo, e a conferência de identidade tem de
+            // perceber que não é o lease vencido que lemos.
+            otherToken = 'lease-novo-de-outrem';
+            writeFileSync(
+              lockPath,
+              JSON.stringify({
+                token: otherToken,
+                pid: process.pid,
+                hostname: hostname(),
+                startedAt: new Date().toISOString(),
+                renewedAt: new Date().toISOString(),
+                command: 'outro',
+              }),
+              'utf8',
+            );
+          },
+        },
+      }),
+    ).rejects.toThrow(LockBusyError);
+    // O lease novo de outrem está INTACTO no lugar original (devolvido sem
+    // sobrescrever) — e o nosso token nunca chegou a existir:
+    const lease = JSON.parse(readFileSync(lockPath, 'utf8')) as { token: string };
+    expect(lease.token).toBe(otherToken);
+    const files = readdirSync(join(dir, 'megasena'));
+    expect(files.some((f) => f.startsWith('.lock.expired-'))).toBe(false);
+    expect(files.some((f) => f.startsWith('.lock.recovery'))).toBe(false);
+  });
+
+  it('N1: recuperação serializada (a) — gate de recuperação FRESCO de outrem recusa a tentativa sem tocar no lease', async () => {
+    const lockPath = join(dir, 'megasena', '.lock');
+    writeExpiredDeadLease(lockPath, 'morto');
+    writeFileSync(
+      `${lockPath}.recovery`,
+      JSON.stringify({
+        token: 'gate-alheio',
+        pid: 999_999_999,
+        hostname: hostname(),
+        createdAt: new Date().toISOString(), // fresco
+      }),
+      'utf8',
+    );
+    await expect(
+      withLock(dir, 'megasena', 'recuperador', async () => 'ok', {
+        isProcessAlive: () => false,
+      }),
+    ).rejects.toThrow(/recuperação por outro processo/);
+    // Nem o lease vencido nem o gate alheio foram tocados:
+    expect((JSON.parse(readFileSync(lockPath, 'utf8')) as { token: string }).token).toBe('morto');
+    expect(
+      (JSON.parse(readFileSync(`${lockPath}.recovery`, 'utf8')) as { token: string }).token,
+    ).toBe('gate-alheio');
+  });
+
+  it('N1: gate VENCIDO (recuperador anterior morreu) é recuperado pelo MESMO protocolo e a tomada do lease prossegue', async () => {
+    const lockPath = join(dir, 'megasena', '.lock');
+    writeExpiredDeadLease(lockPath, 'morto');
+    writeFileSync(
+      `${lockPath}.recovery`,
+      JSON.stringify({
+        token: 'gate-morto',
+        pid: 999_999_999,
+        hostname: hostname(),
+        createdAt: new Date(Date.now() - 60_000).toISOString(), // vencido
+      }),
+      'utf8',
+    );
+    await expect(
+      withLock(dir, 'megasena', 'novo', async () => 'ok', { isProcessAlive: () => false }),
+    ).resolves.toBe('ok');
+    // Gate recuperado, usado e LIBERADO no finally; nenhum resíduo:
+    const files = readdirSync(join(dir, 'megasena'));
+    expect(files.some((f) => f.startsWith('.lock.recovery'))).toBe(false);
+    expect(files.some((f) => f.startsWith('.lock.expired-'))).toBe(false);
+    expect(files.includes('.lock')).toBe(false); // lock liberado
+  });
+
+  it('N1: 8 promessas concorrentes reais sobre lease expirado — no máximo uma executa fn', async () => {
+    const lockPath = join(dir, 'megasena', '.lock');
+    writeExpiredDeadLease(lockPath, 'morto');
+    let fnRuns = 0;
+    const outcomes = await Promise.allSettled(
+      Array.from({ length: 8 }, (_, i) =>
+        withLock(
+          dir,
+          'megasena',
+          `concorrente-${i}`,
+          async () => {
+            fnRuns += 1;
+            await new Promise((resolve) => setTimeout(resolve, 25)); // sobreposição real
+            return i;
+          },
+          { isProcessAlive: () => false },
+        ),
+      ),
+    );
+    const fulfilled = outcomes.filter((o) => o.status === 'fulfilled');
+    const rejected = outcomes.filter((o) => o.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(7);
+    for (const outcome of rejected) {
+      expect((outcome as PromiseRejectedResult).reason).toBeInstanceOf(LockBusyError);
+    }
+    expect(fnRuns).toBe(1);
+    // Tudo liberado, sem resíduos de recuperação nem gate:
+    const files = readdirSync(join(dir, 'megasena'));
+    expect(files.some((f) => f.startsWith('.lock'))).toBe(false);
   });
 
   it('ALTO-2: lock de OUTRO host nunca é tomado', async () => {
