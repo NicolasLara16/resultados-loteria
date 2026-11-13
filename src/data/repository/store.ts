@@ -9,7 +9,6 @@
 import { createHash } from 'node:crypto';
 import {
   closeSync,
-  existsSync,
   fsyncSync,
   mkdirSync,
   openSync,
@@ -35,11 +34,8 @@ export interface ExistingSnapshot {
 /** Snapshot existente corrompido — gravar por cima NÃO é permitido (código 4). */
 export class SnapshotCorruptError extends Error {}
 
-/** Lock ocupado (CLI sai com código 5). */
+/** Lock ocupado (CLI sai com código 5): a CLI NUNCA toma lock alheio. */
 export class LockBusyError extends Error {}
-
-/** Lock perdido durante a execução (docs/13 ALTO-2). */
-export class LockLostError extends Error {}
 
 /**
  * Lê o snapshot existente (docs/13, ALTO-1: falha fechada):
@@ -346,9 +342,14 @@ export function writeSnapshot(
   return meta;
 }
 
+const LOCK_LEASE_MS = 15 * 60_000; // prazo de renovação do lease (sem efeito de tomada)
+const HEARTBEAT_DEFAULT_MS = 60_000;
+
 /**
- * Conteúdo do lease do lock (docs/13, ALTO-2): token de posse aleatório +
- * pid + hostname + timestamps. Criado com flag `wx` (O_EXCL).
+ * Conteúdo do lease do lock (docs/09 §4.4): token de posse aleatório + pid +
+ * hostname + timestamps. Criado com flag `wx` (O_EXCL) — a criação exclusiva
+ * é TODO o protocolo de aquisição (reauditoria N1: fail-closed, sem
+ * recuperação automática de lease vencido).
  */
 export interface LockLease {
   token: string;
@@ -359,41 +360,8 @@ export interface LockLease {
   command: string;
 }
 
-const LOCK_LEASE_MS = 15 * 60_000; // lease válido entre renovações
-const HEARTBEAT_DEFAULT_MS = 60_000;
-/**
- * Gate de recuperação (N1): lease CURTO que serializa a tomada de um lease
- * vencido — a seção crítica dele (ler-conferir-mover-criar) dura
- * milissegundos; um gate vencido/ilegível é recuperado pelo mesmo protocolo
- * do lease principal, sem travar a recuperação para sempre.
- */
-const RECOVERY_GATE_MS = 15_000;
-
-/**
- * Lease do gate de recuperação (N1-a): criado com `wx` em `<lock>.recovery`;
- * só quem o detém executa a recuperação do lease principal. Exportado para os
- * testes de interleaving.
- */
-export interface RecoveryGateLease {
-  token: string;
-  pid: number;
-  hostname: string;
-  createdAt: string;
-}
-
-/**
- * Ganchos de interleaving — SOMENTE TESTE (docs/13 N1): pontos de pausa
- * injetáveis que reproduzem deterministicamente a janela da recuperação
- * concorrente. Produção nunca os passa.
- */
-export interface LockHooks {
-  /** Chamado após confirmar lease vencido + dono morto + mesmo host. */
-  afterExpiredLease?: (lease: LockLease) => Promise<void> | void;
-  /** Chamado sob o gate, após reconfirmar o lease e ANTES do rename de tomada. */
-  beforeRecoveryRename?: (lease: LockLease) => Promise<void> | void;
-}
-
-/** Dono do processo está vivo? (mesmo host) `process.kill(pid, 0)`. */
+/** Dono do processo está vivo? (mesmo host) `process.kill(pid, 0)`. Usado
+ * pelo comando de operador `ingest unlock` (docs/09 §4.2). */
 export function isProcessAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -417,63 +385,6 @@ function readLease(lockPath: string): LockLease | null {
     return parsed as LockLease;
   } catch {
     return null;
-  }
-}
-
-/** Conteúdo bruto do arquivo, ou `null` em qualquer erro de leitura. */
-function readTextOrNull(path: string): string | null {
-  try {
-    return readFileSync(path, 'utf8');
-  } catch {
-    return null;
-  }
-}
-
-function parseGateLease(raw: string | null): RecoveryGateLease | null {
-  if (raw === null) {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(raw) as Partial<RecoveryGateLease>;
-    if (
-      typeof parsed.token !== 'string' ||
-      typeof parsed.pid !== 'number' ||
-      typeof parsed.hostname !== 'string' ||
-      typeof parsed.createdAt !== 'string' ||
-      !Number.isFinite(Date.parse(parsed.createdAt))
-    ) {
-      return null; // conteúdo ininteligível → gate não é reconhecível
-    }
-    return parsed as RecoveryGateLease;
-  } catch {
-    return null;
-  }
-}
-
-/** rmSync tolerante: na pior hipótese fica um resíduo único e inofensivo. */
-function rmSyncQuiet(path: string): void {
-  try {
-    rmSync(path, { force: true });
-  } catch {
-    // nome com randomUUID: resíduo único, não colide com ninguém
-  }
-}
-
-/**
- * Devolve um arquivo movido ao lugar de origem SEM sobrescrever (N1): rename
- * de volta SOMENTE se o destino não existe; se existir, o que está no lugar é
- * o lease publicado depois do nosso rename (o válido) e o movido — suplantado
- * — é descartado.
- */
-function restoreMovedFile(movedPath: string, originalPath: string): void {
-  if (existsSync(originalPath)) {
-    rmSyncQuiet(movedPath);
-    return;
-  }
-  try {
-    renameSync(movedPath, originalPath);
-  } catch {
-    rmSyncQuiet(movedPath);
   }
 }
 
@@ -510,42 +421,29 @@ export function lockIsOurs(dataDir: string, lottery: LotteryId, token: string): 
 }
 
 /**
- * Executa `fn` sob o lock da modalidade (docs/09 §4.4, passo 1; docs/13
- * ALTO-2): lease com TOKEN de posse (`randomUUID` + pid + hostname +
- * startedAt/renewedAt), criado com flag `wx`. Nunca toma lock só pela idade:
- * recupera apenas se o lease expirou (sem renovação) E o dono estiver
- * COMPROVADAMENTE morto (mesmo host e `process.kill(pid,0)` → ESRCH). Host
- * diferente ou dúvida → recusa pedindo intervenção manual. Renova
- * periodicamente (heartbeat) e no `finally` libera SOMENTE se o token do
- * arquivo ainda for o nosso.
- *
- * Recuperação EXCLUSIVA do lease vencido (docs/13 N1), com dois cintos:
- * - (a) GATE: a tomada é serializada por `<lock>.recovery`, criado com `wx` e
- *   com lease curto — só quem o detém executa ler-confere-move-cria; gate
- *   vencido/ilegível é recuperado pelo MESMO protocolo do lease principal.
- * - (b) IDENTIDADE: o rename é atômico mas NÃO é CAS — após mover o arquivo,
- *   o conteúdo movido é CONFERIDO contra o token lido antes; se divergir
- *   (alguém publicou um lease novo na janela), o arquivo é devolvido SEM
- *   sobrescrever e o processo aborta como perdedor (código 5).
+ * Executa `fn` sob o lock da modalidade (docs/09 §4.4, passo 1): lease com
+ * TOKEN de posse (`randomUUID` + pid + hostname + startedAt/renewedAt),
+ * criado com flag `wx` — a CRIAÇÃO EXCLUSIVA é todo o protocolo de aquisição
+ * (reauditoria N1: desenho fail-closed; a recuperação automática de lease
+ * vencido foi ELIMINADA porque cada mecanismo de tomada — rename, gate,
+ * restore — abre outra corrida). Lock ocupado → a CLI FALHA com código 5
+ * indicando quem detém (pid/host/idade), NUNCA toma o lock, nem vencido.
+ * Renova periodicamente (heartbeat) SOMENTE o próprio lease e no `finally`
+ * libera SOMENTE se o token do arquivo ainda for o nosso. Lock órfão
+ * (processo morreu sem liberar) é resolvido pelo OPERADOR com
+ * `ingest unlock --force` (docs/09 §4.2) — nunca automaticamente.
  */
 export async function withLock<T>(
   dataDir: string,
   lottery: LotteryId,
   command: string,
   fn: (token: string) => Promise<T>,
-  opts: {
-    heartbeatMs?: number;
-    isProcessAlive?: (pid: number) => boolean;
-    hooks?: LockHooks;
-  } = {},
+  opts: { heartbeatMs?: number } = {},
 ): Promise<T> {
   const lockPath = join(dataDir, lottery, '.lock');
-  const gatePath = `${lockPath}.recovery`;
   mkdirSync(join(dataDir, lottery), { recursive: true });
-  const alive = opts.isProcessAlive ?? isProcessAlive;
-  const hooks = opts.hooks;
   const token = randomUUID();
-  await acquire();
+  acquire();
   const heartbeatMs = opts.heartbeatMs ?? HEARTBEAT_DEFAULT_MS;
   const heartbeat = setInterval(() => renewLease(lockPath, token), heartbeatMs);
   try {
@@ -555,12 +453,7 @@ export async function withLock<T>(
     release();
   }
 
-  function leaseExpired(lease: LockLease): boolean {
-    const renewedAt = Date.parse(lease.renewedAt);
-    return Number.isFinite(renewedAt) && Date.now() - renewedAt > LOCK_LEASE_MS;
-  }
-
-  async function acquire(): Promise<void> {
+  function acquire(): void {
     try {
       writeLease(lockPath, command, token);
       return;
@@ -573,173 +466,19 @@ export async function withLock<T>(
     const lease = readLease(lockPath);
     if (lease === null) {
       throw new LockBusyError(
-        `lock de ${lottery} com conteúdo irreconhecível — intervenção manual necessária (código 5)`,
+        `lock de ${lottery} presente mas ilegível — intervenção manual: 'ingest unlock --force' (docs/09 §4.2) (código 5)`,
       );
     }
-    if (lease.hostname !== hostname()) {
-      throw new LockBusyError(
-        `lock de ${lottery} pertence a outro host (${lease.hostname}) — intervenção manual necessária (código 5)`,
-      );
-    }
-    if (!leaseExpired(lease) || alive(lease.pid)) {
-      throw new LockBusyError(`lock de ${lottery} ocupado (código 5)`);
-    }
-    if (hooks?.afterExpiredLease) {
-      await hooks.afterExpiredLease(lease);
-    }
-    await recoverExpiredLease(lease);
-  }
-
-  /**
-   * Tomada EXCLUSIVA do lease vencido (docs/13 N1): gate de recuperação +
-   * conferência de identidade do arquivo movido. Só o processo que move
-   * COMPROVADAMENTE o lease vencido que leu vira escritor; todos os demais
-   * abortam com código 5 — inclusive quem ler o lease morto antes e chegar
-   * depois do vencedor.
-   */
-  async function recoverExpiredLease(dead: LockLease): Promise<void> {
-    const gateToken = randomUUID();
-    if (!acquireRecoveryGate(gateToken)) {
-      throw new LockBusyError(`lock de ${lottery} em recuperação por outro processo (código 5)`);
-    }
-    try {
-      // Reconfirmação SOB o gate: o lease pode ter mudado entre a nossa
-      // primeira leitura e a entrada na seção crítica da recuperação.
-      const current = readLease(lockPath);
-      if (current === null) {
-        // Ausente (ex.: recuperador anterior moveu e morreu): quem vencer o
-        // `wx` vira escritor, sem mover nada.
-        try {
-          writeLease(lockPath, command, token);
-          return;
-        } catch (err) {
-          if ((err as { code?: string }).code === 'EEXIST') {
-            throw new LockBusyError(`lock de ${lottery} ocupado (código 5)`);
-          }
-          throw err;
-        }
-      }
-      if (current.token !== dead.token || !leaseExpired(current) || alive(current.pid)) {
-        // Lease novo de outrem, renovado ou com dono vivo: perdemos.
-        throw new LockBusyError(`lock de ${lottery} ocupado (código 5)`);
-      }
-      if (hooks?.beforeRecoveryRename) {
-        await hooks.beforeRecoveryRename(current);
-      }
-      takeOverExpiredLease(current);
-    } finally {
-      releaseGateIfOurs(gateToken);
-    }
-  }
-
-  /**
-   * Move o lease vencido e SÓ assume o lock se o conteúdo movido for o token
-   * lido (N1-b). O rename é atômico mas NÃO é CAS: entre a leitura e o
-   * rename, outro processo pode ter publicado um lease NOVO no lugar — mover
-   * esse arquivo alheio e criar o nosso por cima era exatamente o achado.
-   * Assumimos o lock APENAS quando o arquivo movido é comprovadamente o
-   * lease vencido que lemos.
-   */
-  function takeOverExpiredLease(confirmed: LockLease): void {
-    const expiredPath = `${lockPath}.expired-${randomUUID()}`;
-    try {
-      renameSync(lockPath, expiredPath);
-    } catch {
-      // ENOENT: outro recuperador já moveu o lease vencido (o lock novo dele
-      // está no lugar); outro erro: I/O. Em ambos não somos donos (código 5).
-      throw new LockBusyError(`lock de ${lottery} ocupado (código 5)`);
-    }
-    const moved = readLease(expiredPath);
-    if (moved === null || moved.token !== confirmed.token) {
-      // NÃO é o arquivo que lemos: na janela entre a nossa leitura e o nosso
-      // rename, um lease NOVO de outrem foi publicado. NUNCA assumimos o
-      // lock: devolvemos o arquivo SEM sobrescrever e abortamos.
-      restoreMovedFile(expiredPath, lockPath);
-      throw new LockBusyError(`lock de ${lottery} ocupado (código 5)`);
-    }
-    try {
-      writeLease(lockPath, command, token); // wx: caminho livre pelo NOSSO rename
-    } catch (err) {
-      restoreMovedFile(expiredPath, lockPath); // devolve o vencido ou descarta
-      if ((err as { code?: string }).code === 'EEXIST') {
-        // Um adquirente fresco criou o lease dele entre o nosso rename e o
-        // nosso create: ele é o dono; o nosso token NUNCA chegou a valer.
-        throw new LockBusyError(`lock de ${lottery} ocupado (código 5)`);
-      }
-      throw err;
-    }
-    rmSyncQuiet(expiredPath); // o lease vencido movido: sem resíduo
-  }
-
-  /** Cria o lease do gate com `wx`; false se já existe (recuperação em curso). */
-  function createGateLease(gateToken: string): boolean {
-    const gate: RecoveryGateLease = {
-      token: gateToken,
-      pid: process.pid,
-      hostname: hostname(),
-      createdAt: new Date().toISOString(),
-    };
-    try {
-      const fd = openSync(gatePath, 'wx'); // O_EXCL
-      try {
-        writeFileSync(fd, JSON.stringify(gate), 'utf8');
-      } finally {
-        closeSync(fd);
-      }
-      return true;
-    } catch (err) {
-      if ((err as { code?: string }).code === 'EEXIST') {
-        return false;
-      }
-      throw err;
-    }
-  }
-
-  /**
-   * Serializa a recuperação (N1-a): gate criado com `wx`; gate vencido ou
-   * ilegível (ex.: criador morreu no meio da escrita) é tomado com o MESMO
-   * protocolo de identidade do lease principal — ler → mover → conferir o
-   * conteúdo movido → criar — de modo que até a recuperação do gate é
-   * exclusiva.
-   */
-  function acquireRecoveryGate(gateToken: string): boolean {
-    if (createGateLease(gateToken)) {
-      return true;
-    }
-    const staleRaw = readTextOrNull(gatePath);
-    const stale = parseGateLease(staleRaw);
-    if (stale !== null && Date.now() - Date.parse(stale.createdAt) <= RECOVERY_GATE_MS) {
-      return false; // outra recuperação EM ANDAMENTO (gate fresco)
-    }
-    const expiredGatePath = `${gatePath}.expired-${randomUUID()}`;
-    try {
-      renameSync(gatePath, expiredGatePath);
-    } catch {
-      // ENOENT (outro recuperador já moveu o gate) ou I/O: recusa sem criar.
-      return false;
-    }
-    const movedRaw = readTextOrNull(expiredGatePath);
-    if (movedRaw === null || movedRaw !== staleRaw) {
-      // Gate movido difere do que lemos (gate novo de outrem): devolve sem
-      // sobrescrever e recusa.
-      restoreMovedFile(expiredGatePath, gatePath);
-      return false;
-    }
-    if (!createGateLease(gateToken)) {
-      // Alguém publicou um gate NOVO entre o nosso rename e o nosso create:
-      // o dele vale; o gate vencido movido volta ao lugar (ou é descartado).
-      restoreMovedFile(expiredGatePath, gatePath);
-      return false;
-    }
-    rmSyncQuiet(expiredGatePath); // gate vencido movido: sem resíduo
-    return true;
-  }
-
-  function releaseGateIfOurs(gateToken: string): void {
-    const gate = parseGateLease(readTextOrNull(gatePath));
-    if (gate !== null && gate.token === gateToken) {
-      rmSyncQuiet(gatePath); // só o NOSSO gate é removido
-    }
+    const renewedMs = Date.parse(lease.renewedAt);
+    const ageSeconds = Number.isFinite(renewedMs)
+      ? Math.max(0, Math.round((Date.now() - renewedMs) / 1000))
+      : -1;
+    const expired = renewedMs > 0 && Date.now() - renewedMs > LOCK_LEASE_MS;
+    throw new LockBusyError(
+      `lock de ${lottery} ocupado por pid ${lease.pid} em ${lease.hostname} (lease ${
+        expired ? 'VENCIDO há' : 'renovado há'
+      } ${ageSeconds} s) — a CLI NUNCA toma lock alheio, nem vencido; se for órfão, use 'ingest unlock --force' (docs/09 §4.2) (código 5)`,
+    );
   }
 
   function release(): void {
@@ -749,6 +488,23 @@ export async function withLock<T>(
     }
     // token diferente (roubado/substituído): o lock alheio NÃO é apagado.
   }
+}
+
+/**
+ * Leitura do lease atual para o OPERADOR (`ingest unlock`, docs/09 §4.2):
+ * mostra pid/host/idade de quem detém. `null` = sem lock.
+ */
+export function readLockLease(dataDir: string, lottery: LotteryId): LockLease | null {
+  return readLease(join(dataDir, lottery, '.lock'));
+}
+
+/**
+ * Remoção BRUTA do arquivo de lock — chamada SÓ pelo comando de operador
+ * `ingest unlock --force` (docs/09 §4.2), NUNCA no caminho automático da
+ * ingestão (reauditoria N1: fail-closed, sem recuperação automática).
+ */
+export function removeLockFile(dataDir: string, lottery: LotteryId): void {
+  rmSync(join(dataDir, lottery, '.lock'), { force: true });
 }
 
 /** sha256 hex de um texto (UTF-8) — mesmo algoritmo do read.ts. */

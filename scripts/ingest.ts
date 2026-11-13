@@ -3,14 +3,17 @@
  * endpoint HTTP. Execução agendada (Coolify): `node dist/cli/scripts/ingest.js
  * <comando> --lottery=megasena`. Local: `npm run ingest -- <comando> --`.
  *
- * Comandos: auto | latest | contest | backfill | refresh-partial | reconcile | verify
+ * Comandos: auto | latest | contest | backfill | refresh-partial | reconcile |
+ *           verify | unlock (operador)
  * Flags:    --lottery=<id> (allowlist, obrigatória) · --dry-run ·
  *           --data-dir=<abs> (default $DATA_DIR) · --now=<ISO> (só teste) ·
- *           --number=N (contest) · --from-api --start=A --end=B (backfill)
+ *           --number=N (contest) · --from-api --start=A --end=B (backfill) ·
+ *           --force --i-know-the-owner-is-dead (unlock, docs/09 §4.2)
  *
  * Códigos de saída (docs/09 §4.5): 0 ok · 2 fontes falharam · 3 payload
  * rejeitado/dado oficial alterado · 4 snapshot corrompido · 5 lock ocupado ·
- * 64 uso inválido. stdout: uma linha JSON por evento; a última é
+ * 64 uso inválido (inclusive recusa do `unlock` sem --force ou com dono
+ * vivo no mesmo host). stdout: uma linha JSON por evento; a última é
  * `ingest.summary`.
  */
 
@@ -24,6 +27,7 @@ import {
   runLatest,
   runReconcile,
   runRefreshPartial,
+  runUnlock,
   runVerify,
   type CliOptions,
 } from '../src/data/ingest/run';
@@ -72,6 +76,7 @@ async function main(argv: readonly string[]): Promise<number> {
     'refresh-partial',
     'reconcile',
     'verify',
+    'unlock',
   ]);
   if (!commands.has(command)) {
     return failUsage(`comando inválido: "${command}". Use: ${[...commands].join(' | ')}`);
@@ -112,6 +117,11 @@ async function main(argv: readonly string[]): Promise<number> {
         return await runReconcile(options);
       case 'verify':
         return await runVerify(options);
+      case 'unlock':
+        return await runUnlock(options, {
+          force: flags.get('force') === true,
+          iKnowOwnerIsDead: flags.get('i-know-the-owner-is-dead') === true,
+        });
       case 'backfill': {
         if (flags.get('from-api') !== true) {
           return failUsage('backfill exige --from-api (D30: sem parser XLSX)');

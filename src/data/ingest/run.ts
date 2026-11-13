@@ -6,18 +6,23 @@
  *
  * Datas de sorteio NUNCA são inventadas: sem fonte válida, o comando sai com
  * código 2 sem gravar (D10/D28). Backfill IMPLEMENTADO mas NÃO EXECUTADO sem
- * liberação do manager (D30).
+ * liberação do manager (D30). `unlock` é comando EXPLÍCITO de operador para
+ * lock órfão (reauditoria N1: a recuperação automática foi eliminada).
  */
 
 import type { Draw, LotteryId } from '../../lotteries/core/types';
+import { hostname } from 'node:os';
 import {
   ConsistencyError,
   adaptCaixaMegaSena,
   adaptCommunityMegaSena,
 } from '../../lotteries/megasena/adapter';
 import {
+  isProcessAlive,
   lockIsOurs,
   readExisting,
+  readLockLease,
+  removeLockFile,
   withLock,
   mergeDraws,
   writeSnapshot,
@@ -590,6 +595,83 @@ export async function runReconcile(
     exitCode: outcome.exitCode,
   });
   return outcome.exitCode;
+}
+
+/**
+ * `unlock`: comando EXPLÍCITO de OPERADOR para lock órfão (docs/09 §4.2;
+ * reauditoria N1 — a recuperação automática foi ELIMINADA: fail-closed).
+ * Sem lock: código 0, nada a fazer. Com lock: mostra pid/host/idade/token de
+ * quem detém. Sem --force RECUSA (código 64) sem tocar no arquivo — a
+ * remoção nunca é automática. Com --force remove, EXCETO se o lease for do
+ * MESMO host com pid VIVO, caso em que exige também
+ * `--i-know-the-owner-is-dead` (evita derrubar uma ingestão em execução);
+ * de outro host não há como checar o pid, e o --force já é a decisão do
+ * operador.
+ */
+export async function runUnlock(
+  options: CliOptions,
+  flags: { force?: boolean; iKnowOwnerIsDead?: boolean } = {},
+): Promise<number> {
+  const log = createLogger();
+  const summary = (exitCode: number): void => {
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode,
+    });
+  };
+  const lease = readLockLease(options.dataDir, options.lottery);
+  if (lease === null) {
+    log('unlock.none', { lottery: options.lottery });
+    summary(EXIT_OK);
+    return EXIT_OK;
+  }
+  const renewedMs = Date.parse(lease.renewedAt);
+  const ageSeconds = Number.isFinite(renewedMs)
+    ? Math.max(0, Math.round((Date.now() - renewedMs) / 1000))
+    : -1;
+  log('unlock.info', {
+    lottery: options.lottery,
+    pid: lease.pid,
+    hostname: lease.hostname,
+    command: lease.command,
+    startedAt: lease.startedAt,
+    renewedAt: lease.renewedAt,
+    ageSeconds,
+    tokenPrefix: `${lease.token.slice(0, 8)}…`,
+  });
+  if (flags.force !== true) {
+    log('unlock.refused', {
+      lottery: options.lottery,
+      reason: 'remoção nunca é automática: passe --force para remover o lock órfão',
+    });
+    summary(EXIT_USAGE);
+    return EXIT_USAGE;
+  }
+  if (
+    lease.hostname === hostname() &&
+    isProcessAlive(lease.pid) &&
+    flags.iKnowOwnerIsDead !== true
+  ) {
+    log('unlock.refused', {
+      lottery: options.lottery,
+      pid: lease.pid,
+      reason: 'dono vivo no MESMO host: confirme com --i-know-the-owner-is-dead',
+    });
+    summary(EXIT_USAGE);
+    return EXIT_USAGE;
+  }
+  removeLockFile(options.dataDir, options.lottery);
+  log('unlock.removed', {
+    lottery: options.lottery,
+    pid: lease.pid,
+    hostname: lease.hostname,
+  });
+  summary(EXIT_OK);
+  return EXIT_OK;
 }
 
 /** `verify`: somente leitura — sha256, schema e consistência. */

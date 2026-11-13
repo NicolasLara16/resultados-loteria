@@ -313,6 +313,7 @@ Arquivo: `src/app/api/resultados/[loteria]/[numero]/route.ts`. É uma rota fina 
 | `refresh-partial` | Rebusca concursos com `status: 'parcial'`. | ≤ 3 req |
 | `reconcile` | Confere na CAIXA os concursos com `verifiedOfficial=false`, no máximo 10 por execução. Se baterem, marca `true`. Se divergirem, prevalece o oficial e sai o log `reconcile.divergence`, que é um alerta. | ≤ 10 req |
 | `verify` | Somente leitura: confere sha256, schema e consistência do snapshot. Sai com 0 ou 4. | 0 |
+| `unlock [--force] [--i-know-the-owner-is-dead]` | **Comando EXPLÍCITO de operador para lock órfão (reauditoria N1 — a recuperação automática foi eliminada)**. Sem lock: código 0. Com lock: mostra pid/host/idade/token de quem detém; **sem `--force` RECUSA (código 64) sem tocar no arquivo**. Com `--force` remove, EXCETO se o lease for do MESMO host com pid VIVO, caso em que exige também `--i-know-the-owner-is-dead`. Nunca automático. | 0 |
 
 - **Flags comuns:** `--lottery=megasena` (allowlist de ids, obrigatória), `--dry-run` (busca e valida sem gravar), `--data-dir` (padrão `$DATA_DIR`, caminho absoluto) e `--now=<ISO>` (só em teste, para simular a janela).
 - **Nada vem de variável de ambiente além de `DATA_DIR`.** Hosts, caminhos e limites ficam fixos em código (D11/B5).
@@ -337,7 +338,9 @@ Arquivo: `src/app/api/resultados/[loteria]/[numero]/route.ts`. É uma rota fina 
 ```
 $DATA_DIR/megasena/draws.json   # { schemaVersion: 1, lottery, draws: Draw[] }  (0640)
 $DATA_DIR/megasena/meta.json    # manifesto (0640)
-$DATA_DIR/megasena/.lock        # O_EXCL; { pid, startedAt, command }; expira em 15 min (0640)
+$DATA_DIR/megasena/.lock        # O_EXCL; { token, pid, hostname, startedAt, renewedAt, command };
+                                # NUNCA é tomado automaticamente (reauditoria N1: fail-closed);
+                                # lock órfão → operador: `ingest unlock --force` (docs/09 §4.2)
 ```
 O diretório `$DATA_DIR/megasena/` tem permissão `0750` e dono `node`.
 
@@ -355,7 +358,7 @@ Manifesto (`meta.json`):
 ```
 
 **Sequência de escrita:**
-1. Adquire o lock. Se estiver ocupado, sai com código 5.
+1. Adquire o lock por **criação exclusiva (`wx`, O_EXCL)** com lease de posse (token + pid + hostname + startedAt/renewedAt). Se já existe, **sai com código 5 indicando quem detém (pid/host/idade) e NUNCA toma o lock** — nem lease vencido, nem dono morto, nem de outro host (reauditoria N1: todo mecanismo de tomada automática abre corrida; desenho fail-closed). O heartbeat renova SOMENTE o próprio lease; o release remove o arquivo SOMENTE se o token ainda for o nosso; o `persist` reconfere a posse imediatamente antes de gravar. Lock órfão é resolvido pelo operador com `unlock --force` (§4.2).
 2. Lê e verifica o snapshot atual. Se a verificação falhar, **aborta com código 4**, porque gravar por cima de um snapshot corrompido não é permitido. A recuperação é por `backfill` ou backup.
 3. Faz merge em memória. Para o mesmo `contest`, aplica as regras de idempotência:
    - concurso idêntico: nada muda;
