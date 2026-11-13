@@ -123,7 +123,7 @@ Preços verificados em 12/11/2026, em centavos (D27), com `validFrom = '2026-11-
 | megasena | 1–60 | 6–20 | 6 | 6 Sena · 5 Quina · 4 Quadra | — | 600 |
 | lotofacil | 1–25 | 15–20 | 15 | 15 · 14 · 13 · 12 · 11 | — | 350 |
 | quina | 1–80 | 5–15 | 5 | 5 Quina · 4 Quadra · 3 Terno · 2 Duque | — | 300 |
-| lotomania | **0–99** | **50–50** | 20 | 20 · 19 · 18 · 17 · 16 · (15, P14) · **0** | — | 300 |
+| lotomania | **0–99** | **50–50** | 20 | 20 · 19 · 18 · 17 · 16 · 15 · **0** (7 faixas) | — | 300 |
 | duplasena | 1–50 | 6–15 | 6 + 6 | 6 · 5 · 4 · 3 **em cada sorteio** (`draw: 1` e `draw: 2`) | — | 300 |
 | timemania | 1–80 | **10–10** | 7 | 7 · 6 · 5 · 4 · 3 | `team` 1–80, obrigatório; faixa `extra` | 350 |
 | diadesorte | 1–31 | 7–15 | 7 | 7 · 6 · 5 · 4 | `month` 1–12, obrigatório; faixa `extra` | 250 |
@@ -143,9 +143,9 @@ O **número `tier`** de cada faixa é o `faixa` do `listaRateioPremio` oficial. 
 ### 2.5 Lotomania (0 acertos)
 - Aposta fixa de 50 dezenas, sorteio de 20: `g = 50 ≠ 20`.
 - `winCounts(50, k, 50, tiers)` dá 1 na faixa `h = k`. Com `k = 0`, a faixa **0 acertos** vale 1 (`C(0,0) × C(50,50)`).
-- Com `k` entre 1 e 14 (ou 15, conforme P14), nenhuma faixa premia.
+- Com `k` entre 1 e 14, nenhuma faixa premia (15 acertos EXISTE e premia — P14 resolvido).
 - **Domínio:** `"00"` → `0` (D13). O volante real põe o 00 no fim (depois do 99); isso é apresentação (docs/11), o domínio usa 0..99.
-- **P14 (divergência):** o docs/07 lista 20–15 + 0, e o pedido do manager cita "16–20 e 0". A fonte de verdade é o `listaRateioPremio` da fixture real; a lista de faixas só é fixada depois dela.
+- **P14 RESOLVIDO (3.1-A):** o `listaRateioPremio` real (fixture `lotomania/2997`) tem **7 faixas**: 1 = 20, 2 = 19, 3 = 18, 4 = 17, 5 = 16, 6 = **15** e 7 = **0 acertos (zerado)**. O docs/07 (20–15 + 0) estava certo; a variante "16–20 e 0" não procede. NOTA para o adapter (3.1-B): concursos antigos tinham 6 faixas, SEM 15 acertos, e o zerado era a **faixa 6** (`lotomania/1`, 02/10/1999) — a numeração do zerado varia por época.
 - **Aposta-espelho** (opcional, para a UI): função pura `mirrorBet(bet)`, o complemento em 0..99. É só mais uma aposta, conferida igual.
 - Casos de teste: T12 e T13.
 
@@ -414,14 +414,14 @@ O protótipo usa dados de demonstração. Na versão real, cada item abaixo sai 
 |---|---|---|---|---|
 | P2 (estendida) | Formato do rateio parcial nunca observado, agora em 8 modalidades | Alto | Continua fail-closed; F8 numa noite de sorteio de modalidade diária | op-logica / manager (aval) |
 | P3 → P18 | `indicadorConcursoEspecial` só foi confirmado na Mega (1 = normal, 2 = especial) | Médio | F5. Até lá, `special = false` fora da Mega e o campo bruto fica preservado | op-logica |
-| **P14** | Faixas da Lotomania: o docs/07 diz 20–15 + 0, o pedido cita 16–20 + 0 | Médio | **Decisão do manager:** o `listaRateioPremio` de F1 decide; nada é assumido antes | op-logica |
+| **P14** | ~~Faixas da Lotomania: o docs/07 diz 20–15 + 0, o pedido cita 16–20 + 0~~ | **RESOLVIDO (3.1-A):** o `listaRateioPremio` real (fixture `lotomania/2997.caixa.json`) tem **7 faixas — 20, 19, 18, 17, 16, 15 e 0 acertos** (tiers 1–7). O docs/07 estava certo. Concursos antigos: 6 faixas, zerado = faixa 6 (`lotomania/1`) — adapter na 3.1-B | Resolvido |
 | **P15** | Lista oficial dos 80 times da Timemania (ids e rótulos) inexistente no repositório | **Bloqueia a Timemania** | F7, com aval do manager. Nada de lista montada de memória | manager / op-logica |
-| **P16** | Número `faixa` de cada tier por modalidade (sorteio da Dupla, faixas de time e mês, faixa 0 da Lotomania) | Alto (prêmio errado) | F1. `tier` provisório até lá, sem uso em prêmio | op-logica |
+| **P16** | Número `faixa` de cada tier por modalidade (sorteio da Dupla, faixas de time e mês, faixa 0 da Lotomania) | **RESOLVIDO para Lotofácil, Quina e Lotomania (3.1-A):** tiers = `faixa` do `listaRateioPremio` real — Lotofácil 1–5 (15/14/13/12/11), Quina 1–4 (5/4/3/2), Lotomania 1–7 (20/19/18/17/16/15/0). Fixtures: `lotofacil/3826`, `quina/7164`, `lotomania/2997`. Restam Dupla/Timemania/Dia de Sorte/+Milionária (3.2/3.3) | op-logica |
 | **P17** | Regulamento: contagem de prêmios de mês em aposta múltipla (D33) e combinações dezenas × trevos permitidas na +Milionária | Médio | Conferir a página oficial (docs/07 já cita as fontes) antes de habilitar | op-logica |
 | **P19** | Formato de `trevosSorteados` no payload bruto da CAIXA (strings ou números) | Médio | F1 da +Milionária | op-logica |
 | ~~P20~~ | **Resolvido (D36):** estratégia (b), janela recente de N = 50 por modalidade. A execução (N8) segue **suspensa** até o release explícito do manager | — | Resolvido | — |
 | **P22** | Semântica de faixa com 0 ganhadores e de "acumulado" em cada modalidade | Médio | F4. Heurísticas por módulo só com evidência | op-logica |
-| P23 | Piso de data `year < 1996` no `brDateToIso` quebra a Quina (1994) | Médio | **Corrigir (ordem do manager):** piso por módulo, e o `brDateToIso` comum sem piso fixo de 1996; confirmar com F6 | op-logica (N1/N4) |
+| P23 | ~~Piso de data `year < 1996` no `brDateToIso` quebra a Quina (1994)~~ | **RESOLVIDO na base (3.1-A):** `brDateToIso(brDate, minYear?)` não tem mais piso fixo; a Mega passa 1996 explicitamente (comportamento inalterado). **Pisos por módulo entram nos adapters na 3.1-B**, confirmados pelas fixtures F6: Lotofácil 1 = 29/09/2003, Quina 1 = **13/03/1994**, Lotomania 1 = 02/10/1999 | op-logica (N1/N4) |
 | P1 | Acesso da VPS à CAIXA não verificado | Alto (go-live) | Inalterado: fora do escopo | manager |
 
 ---

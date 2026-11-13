@@ -243,6 +243,14 @@ describe('rejeições (falha fechada — nada é gravado)', () => {
     expect(brDateToIso('10/11/2026')).toBe('2026-11-10');
   });
 
+  it('P23: brDateToIso comum NÃO tem piso fixo de 1996; o piso é por módulo (parâmetro)', () => {
+    // A Quina começa em 13/03/1994 (fixture F6 quina/1): o piso 1996 fixo
+    // quebraria a modalidade — agora o piso vai por parâmetro.
+    expect(brDateToIso('13/03/1994')).toBe('1994-03-13'); // sem piso: aceita
+    expect(() => brDateToIso('13/03/1994', 1996)).toThrow(ConsistencyError); // piso da Mega
+    expect(brDateToIso('02/10/1999', 1999)).toBe('1999-10-02'); // Lotomania 1
+  });
+
   it('data mais de 1 dia no futuro rejeita (now simulado)', () => {
     const draw = adaptCaixaMegaSena(
       fixture.raw,

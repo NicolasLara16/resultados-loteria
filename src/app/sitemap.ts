@@ -11,6 +11,11 @@ const BASE_URL = process.env.SITE_URL ?? '';
  * Sitemap (docs/10 §2/§6, D2): institucionais + hubs + conferidores
  * (INDEXÁVEIS, D2) + todos os concursos existentes por modalidade.
  * Indisponível → o service devolve [] (nunca lança) e o sitemap sai menor.
+ *
+ * D35 (docs/12 §5.4, F3 do docs/14): uma modalidade só entra no sitemap com
+ * dados reais (`allContests(id) ≠ []`). Hub, conferidor e histórico de uma
+ * modalidade habilitada SEM snapshot virariam páginas vazias indexáveis —
+ * hoje saem TODOS (inclusive os concursos, que já seriam zero).
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const service = getDrawService();
@@ -26,6 +31,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const porModalidade: MetadataRoute.Sitemap = [];
   for (const modulo of listEnabled()) {
+    // D35: consulta ANTES de qualquer push — modalidade sem dados não entra.
+    const concursos = await service.allContests(modulo.id);
+    if (concursos.length === 0) {
+      continue;
+    }
     // D21 (lint): URLs de /conferir NUNCA saem de router.push — aqui é só
     // montagem de URL para o sitemap; hoisted em const para não casar com a
     // regra de navegação por template literal em .push().
@@ -36,7 +46,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       { url: conferirUrl, changeFrequency: 'daily', priority: 0.8 },
       { url: `${BASE_URL}/${modulo.slug}/historico`, changeFrequency: 'daily', priority: 0.6 },
     );
-    const concursos = await service.allContests(modulo.id);
     for (const { contest, drawDate } of concursos) {
       porModalidade.push({
         url: `${BASE_URL}/${modulo.slug}/concurso/${contest}`,

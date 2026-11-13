@@ -1,0 +1,14 @@
+[
+  {
+    "file": "tests/fixtures/lotofacil/3825.caixa.json",
+    "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/lotofacil/3825"
+  },
+  {
+    "file": "tests/fixtures/lotofacil/3769.caixa.json",
+    "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/lotofacil/3769"
+  },
+  {
+    "file": "tests/fixtures/quina/7043.caixa.json",
+    "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/quina/7043"
+  }
+]

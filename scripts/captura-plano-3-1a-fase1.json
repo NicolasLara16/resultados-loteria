@@ -1,0 +1,50 @@
+[
+  {
+    "file": "tests/fixtures/lotofacil/3826.caixa.json",
+    "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/lotofacil/3826"
+  },
+  {
+    "file": "tests/fixtures/quina/7164.caixa.json",
+    "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/quina/7164"
+  },
+  {
+    "file": "tests/fixtures/lotomania/2997.caixa.json",
+    "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/lotomania/2997"
+  },
+  {
+    "file": "tests/fixtures/lotofacil/3826.guidi.json",
+    "url": "https://api.guidi.dev.br/loteria/lotofacil/3826"
+  },
+  {
+    "file": "tests/fixtures/quina/7164.guidi.json",
+    "url": "https://api.guidi.dev.br/loteria/quina/7164"
+  },
+  {
+    "file": "tests/fixtures/lotomania/2997.guidi.json",
+    "url": "https://api.guidi.dev.br/loteria/lotomania/2997"
+  },
+  {
+    "file": "tests/fixtures/lotofacil/3826.loteriascaixa.json",
+    "url": "https://loteriascaixa-api.herokuapp.com/api/lotofacil/3826"
+  },
+  {
+    "file": "tests/fixtures/quina/7164.loteriascaixa.json",
+    "url": "https://loteriascaixa-api.herokuapp.com/api/quina/7164"
+  },
+  {
+    "file": "tests/fixtures/lotomania/2997.loteriascaixa.json",
+    "url": "https://loteriascaixa-api.herokuapp.com/api/lotomania/2997"
+  },
+  {
+    "file": "tests/fixtures/lotofacil/1.caixa.json",
+    "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/lotofacil/1"
+  },
+  {
+    "file": "tests/fixtures/quina/1.caixa.json",
+    "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/quina/1"
+  },
+  {
+    "file": "tests/fixtures/lotomania/1.caixa.json",
+    "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/lotomania/1"
+  }
+]

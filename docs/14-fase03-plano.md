@@ -1,6 +1,6 @@
 # 14 — Fase 03: plano de expansão para todas as modalidades CAIXA
 
-> Responsável: **adm-eng** · 2026-11-13 · Status: **proposta para aceite do manager** (nenhum código novo de Fase 03 foi iniciado).
+> Responsável: **adm-eng** · 2026-11-13 · Status: **aprovado pelo manager em 2026-11-13** (D37–D42 registradas no docs/00 §11; capturas S1–S4, L1–L4, FD1–FD4 e até 4 GETs de regulamento autorizadas, executadas só no início do respectivo ciclo). Ciclo 3.1 iniciado em 2026-11-13.
 > Base: docs/00 (D1–D36), 01, 05, 07, 08, 09, 10, 11, 12, 13 e `docs/referencia/`. Este documento **não revoga** nenhuma decisão aprovada; propõe as decisões D37–D42 (§7) para o que o docs/12 não cobre (Super Sete, Loteca, Federal, Lotogol e outras).
 > Escopo autorizado pelo usuário: resultados, histórico e conferência para Lotofácil, Quina, Lotomania (3.1), Dupla Sena, Timemania, Dia de Sorte (3.2), Super Sete, +Milionária (3.3), Loteca, Federal e outras ativas (3.4).
 > Continua **fora**: AdSense/CMP, deploy, VPS Oracle, Fase 04, conferidor múltiplo/teimosinha (C4) e qualquer funcionalidade não listada aqui sem aprovação.
@@ -392,7 +392,7 @@ Configs (package, CI, eslint, tsconfig, next.config, proxy) **só** o adm-eng ed
 
 ---
 
-## 7. Decisões propostas (para aprovação do manager; entram no docs/00 §11 depois do OK)
+## 7. Decisões (aprovadas pelo manager em 2026-11-13; registradas no docs/00 §11)
 
 | # | Decisão |
 |---|---|

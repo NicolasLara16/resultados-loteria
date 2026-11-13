@@ -5,6 +5,24 @@
  * modalidade, este mapa passa a alimentar-se de `LotteryModule` e os campos
  * duplicados (universe/pick/price) são removidos (single source of truth).
  *
+ * PLANO DA TROCA D42 (docs/14 §4.1 etapa 3.1-4 e §7; F6 do docs/14):
+ * cada PR de habilitação (D34, ordem 3.1-5: Quina → Lotofácil → Lotomania)
+ * remove a duplicata da SUA modalidade, e o volante passa a ler `rules`
+ * (via getLottery(slug).rules no servidor / getRulesForClient no cliente):
+ * 1. `universe`  ← rules.universe (Lotomania 0–99: "00" no fim do bilhete,
+ *    apresentação — dezenasDoVolante mantém o shift do 0);
+ * 2. `pick`      ← rules.pick (min/max); `gameSize` ← rules.pick.min (D14:
+ *    g = tamanho do jogo simples);
+ * 3. `price`     ← rules.price (value = centavos D27, validFrom, sourceUrl —
+ *    a tabela versionada passa a viver SÓ no rules.ts, B2/D20);
+ * 4. `resumo`    ← derivável de rules ("min a max dezenas de X a Y") ou
+ *    permanece como texto de apresentação;
+ * 5. RESTAM neste arquivo só dados de APRESENTAÇÃO: id/slug/name,
+ *    `grid` (geometria do docs/15 §6.1: Quina 8×10, Lotofácil 5×5,
+ *    Lotomania 10×10 — presentación, não regra), `theme.token` e `blocked`.
+ * Até o rules.ts da modalidade chegar (3.1-A do op-logica), a config segue
+ * como está — NADA aqui é habilitado: registry `enabled: false` (D34).
+ *
  * Preços: SEMPRE da tabela versionada (centavos D27, validFrom + sourceUrl da
  * verificação de 12/11/2026), com o aviso "a CAIXA prevalece" na exibição.
  * NUNCA os preços do protótipo por conta própria.

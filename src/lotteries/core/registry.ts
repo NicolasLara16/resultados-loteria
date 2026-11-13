@@ -4,10 +4,10 @@
  * contrato do docs/00 §4 em `types.ts`, com os metadados de rota/tema
  * obrigatórios e `rules`/`schema`/`adapt` opcionais até o C1.
  *
- * NESTE CICLO (C0): APENAS metadados de rota e tema. Nenhuma regra de aposta
- * e nenhum dado de concurso (nada chega aqui antes do C1, docs/05).
- * Adicionar uma modalidade = criar `src/lotteries/<id>/`, completar o módulo
- * com `rules`/`schema`/`adapt` e registrá-lo na tabela abaixo.
+ * NESTE CICLO (3.1-A): a Mega-Sena é o módulo completo; Lotofácil, Quina e
+ * Lotomania entraram com `rules` e `enabled: false` (docs/14 §4.1, D34).
+ * Adicionar uma modalidade = criar `src/lotteries/<id>/`, completar o
+ * módulo com `rules`/`schema`/`adapt` e registrá-lo na tabela abaixo.
  *
  * R2 (SEO): `getLottery` casa SOMENTE pelo slug de URL EXATO — sem trim e sem
  * case-insensitive — para que `/MEGA-SENA` e `/mega-sena ` nunca respondam
@@ -17,11 +17,25 @@
 
 import type { LotteryModule } from './types';
 import { megaSenaModule } from '../megasena';
+import { lotofacilModule } from '../lotofacil';
+import { quinaModule } from '../quina';
+import { lotomaniaModule } from '../lotomania';
 
 export type { LotteryModule, LotteryTheme } from './types';
 
-/** Módulos registrados (docs/06 §1: uma modalidade = uma pasta + registro). */
-const MODULES: readonly LotteryModule[] = Object.freeze([Object.freeze(megaSenaModule)]);
+/**
+ * Módulos registrados (docs/06 §1: uma modalidade = uma pasta + registro).
+ * Ciclo 3.1-A: Lotofácil, Quina e Lotomania entram com `rules` e
+ * `enabled: false` (D34 — habilitação só no PR completo, 3.1-5). O bloco de
+ * dados (`schema`/`adapt`/…) dessas três entra na 3.1-B (N5b). R4 vale para
+ * módulos ENABLED e segue fechado pela Mega.
+ */
+const MODULES: readonly LotteryModule[] = Object.freeze([
+  Object.freeze(megaSenaModule),
+  Object.freeze(lotofacilModule),
+  Object.freeze(quinaModule),
+  Object.freeze(lotomaniaModule),
+]);
 
 /** Modalidades habilitadas (cópia; usada por navegação/sitemap). */
 export function listEnabled(): LotteryModule[] {

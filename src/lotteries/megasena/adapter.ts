@@ -10,14 +10,23 @@ import { CaixaMegaSenaPayloadSchema, CommunityMegaSenaPayloadSchema, DrawSchema 
 import type { CaixaMegaSenaPayload, CommunityMegaSenaPayload } from './schema';
 
 const DATA_CONCURSO_1 = '1996-03-11'; // data oficial do concurso 1 (a confirmar no backfill)
+/** P23: piso de data da MEGA (por módulo; a função comum não tem piso fixo). */
+const MIN_YEAR_MEGA = 1996;
 const MAX_FUTURE_DAYS = 1;
 const MS_PER_DAY = 86_400_000;
 
 /** Erro de rejeição de payload/consistência (nada é gravado). */
 export class ConsistencyError extends Error {}
 
-/** `dd/MM/aaaa` → `YYYY-MM-DD`, com calendário real (31/02 rejeita). */
-export function brDateToIso(brDate: string): string {
+/**
+ * `dd/MM/aaaa` → `YYYY-MM-DD`, com calendário real (31/02 rejeita).
+ *
+ * P23 (docs/12 §11, ordem do manager): o piso de data é POR MÓDULO — esta
+ * função comum NÃO tem piso fixo de 1996 (a Quina começa em 13/03/1994,
+ * confirmado pela fixture F6 `quina/1`). Cada adapter passa o piso da própria
+ * modalidade; a Mega usa 1996 (concurso 1: 11/03/1996).
+ */
+export function brDateToIso(brDate: string, minYear?: number): string {
   const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(brDate);
   if (!match) {
     throw new ConsistencyError(`data inválida: "${brDate}"`);
@@ -34,7 +43,7 @@ export function brDateToIso(brDate: string): string {
   ) {
     throw new ConsistencyError(`data inexistente no calendário: "${brDate}"`);
   }
-  if (year < 1996) {
+  if (minYear !== undefined && year < minYear) {
     throw new ConsistencyError(`data anterior à Loterias CAIXA: "${iso}"`);
   }
   return iso;
@@ -219,7 +228,7 @@ export function adaptCaixaMegaSena(
   const draw: DrawResult = {
     lottery: 'megasena',
     contest: payload.numero,
-    drawDate: brDateToIso(payload.dataApuracao),
+    drawDate: brDateToIso(payload.dataApuracao, MIN_YEAR_MEGA),
     special,
     numbers,
     drawOrder,
@@ -232,7 +241,7 @@ export function adaptCaixaMegaSena(
       payload.dataProximoConcurso === null ||
       payload.dataProximoConcurso === ''
         ? undefined
-        : brDateToIso(payload.dataProximoConcurso),
+        : brDateToIso(payload.dataProximoConcurso, MIN_YEAR_MEGA),
     nextEstimateCents:
       payload.valorEstimadoProximoConcurso === undefined ||
       payload.valorEstimadoProximoConcurso === null
@@ -294,7 +303,7 @@ export function adaptCommunityMegaSena(
   const draw: DrawResult = {
     lottery: 'megasena',
     contest: payload.concurso,
-    drawDate: brDateToIso(payload.data),
+    drawDate: brDateToIso(payload.data, MIN_YEAR_MEGA),
     special,
     numbers: payload.dezenas.map((d) => Number(d)).sort((a, b) => a - b),
     drawOrder: payload.dezenasOrdemSorteio?.map((d) => Number(d)),
@@ -307,7 +316,7 @@ export function adaptCommunityMegaSena(
       payload.dataProximoConcurso === null ||
       payload.dataProximoConcurso === ''
         ? undefined
-        : brDateToIso(payload.dataProximoConcurso),
+        : brDateToIso(payload.dataProximoConcurso, MIN_YEAR_MEGA),
     nextEstimateCents:
       payload.valorEstimadoProximoConcurso === undefined ||
       payload.valorEstimadoProximoConcurso === null

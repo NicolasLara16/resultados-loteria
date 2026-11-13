@@ -20,15 +20,43 @@ describe('registry (C0: metadados de rota/tema)', () => {
     expect(enabled[0]?.seo.title).toBe('Mega-Sena');
   });
 
-  it('nenhuma regra de aposta fora da Mega-Sena (C1 em curso)', () => {
-    // Fase 02 (C1/L2-L3): a Mega-Sena já é um módulo completo; este teste
-    // documenta o estado e o próximo teste valida a invariante R4.
+  it('Ciclo 3.1-A: as 3 novas têm rules; o bloco de dados continua exclusivo da Mega (3.1-B)', () => {
+    // Fase 03 (3.1-A, docs/14 §4.1): Lotofácil/Quina/Lotomania entraram com
+    // `rules` (enabled: false, D34). O bloco de dados (`schema`/`adapt`/…)
+    // ainda é exclusivo da Mega até a 3.1-B (N5b).
     for (const lottery of listAll()) {
       if (lottery.id === 'megasena') continue;
-      expect(lottery.rules).toBeUndefined();
+      expect(lottery.rules).toBeDefined();
+      expect(lottery.rules?.id).toBe(lottery.id);
       expect(lottery.schema).toBeUndefined();
       expect(lottery.adapt).toBeUndefined();
+      expect(lottery.adaptCommunity).toBeUndefined();
+      expect(lottery.drawSchema).toBeUndefined();
+      expect(lottery.snapshotSchema).toBeUndefined();
+      expect(lottery.assertConsistency).toBeUndefined();
     }
+  });
+
+  it('Ciclo 3.1-A: as 3 novas são configuradas pelo docs/12 §2.2', () => {
+    const byId = new Map(listAll().map((m) => [m.id, m]));
+    const lotofacil = byId.get('lotofacil');
+    const quina = byId.get('quina');
+    const lotomania = byId.get('lotomania');
+    expect(lotofacil?.rules?.universe).toEqual({ min: 1, max: 25 });
+    expect(lotofacil?.rules?.pick).toEqual({ min: 15, max: 20 });
+    expect(lotofacil?.rules?.price.value).toBe(350);
+    expect(quina?.rules?.universe).toEqual({ min: 1, max: 80 });
+    expect(quina?.rules?.pick).toEqual({ min: 5, max: 15 });
+    expect(quina?.rules?.price.value).toBe(300);
+    expect(lotomania?.rules?.universe).toEqual({ min: 0, max: 99 }); // "00" = 0 (D13)
+    expect(lotomania?.rules?.pick).toEqual({ min: 50, max: 50 });
+    expect(lotomania?.rules?.price.value).toBe(300);
+    // P14/P16 (fixtures 3.1-A): Lotomania tem 7 faixas (20–15 + 0 acertos).
+    const hits = (lotomania?.rules?.prizeTiers ?? [])
+      .filter((t) => t.kind === 'hits')
+      .map((t) => (t.kind === 'hits' ? t.hits : null));
+    expect(hits).toEqual([20, 19, 18, 17, 16, 15, 0]);
+    expect(hits).toHaveLength(7);
   });
 
   it('R4 (docs/12 §3): enabled ⇒ bloco de dados completo (D32) e rules.id === id', () => {
@@ -60,8 +88,13 @@ describe('registry (C0: metadados de rota/tema)', () => {
   it('R2: getById é a busca por id canônico, separada de getLottery', () => {
     expect(getById('megasena')?.slug).toBe('mega-sena');
     expect(getById('MEGA-SENA')).toBeUndefined(); // id também é exato
-    expect(getById('lotofacil')).toBeUndefined();
+    // Ciclo 3.1-A: módulos DESABILITADOS também são encontráveis por getById
+    // (uso interno: API/CLI filtram por `enabled`), mas NUNCA por getLottery:
+    expect(getById('lotofacil')?.enabled).toBe(false);
+    expect(getById('quina')?.enabled).toBe(false);
+    expect(getById('lotomania')?.enabled).toBe(false);
     expect(getById('mega-sena')).toBeUndefined(); // id ≠ slug
+    expect(getById('lotofácil')).toBeUndefined(); // sem normalização
   });
 
   it('modalidade não habilitada ou inexistente devolve undefined', () => {

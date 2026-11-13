@@ -441,13 +441,11 @@ Pela Decisão **D36**, a carga inicial do repositório contempla os **últimos 5
 * **Banner Educativo da Janela Recente:**
   - Um aviso discreto e permanente é exibido na base do seletor de concursos:
     > *"Exibindo os 50 concursos mais recentes homologados ({firstContest} a {lastContest}). A sincronização do histórico integral está em andamento."*
-* **Acesso Direto via URL a Concurso Fora da Janela Recente:**
-  - Se o usuário acessar diretamente `/mega-sena/concurso/1000` (quando o snapshot cobre de 3035 a 3084):
-    - O sistema responde com status HTTP 200 contendo a tag `<meta name="robots" content="noindex">` (Decisão D28).
-    - A página renderiza uma mensagem transparente e elegante:
-      > *"O concurso 1000 ainda não consta na janela recente sincronizada deste portal (disponível do 3035 ao 3084). Confira o último resultado homologado ou navegue pelo histórico recente."*
-    - Botão de ação: `<a href="/mega-sena">Ir para o último resultado</a>`.
-    - **NUNCA inventar dezenas ou valores simulados (P2).**
+* **Acesso Direto via URL a Concurso Fora da Janela Recente / Inexistente (D28):**
+  - Conforme a **Decisão D28** (`docs/00` §11 e `docs/10` §2.1): concurso inexistente no snapshot local aciona `notFound()` do Next.js (status **HTTP 404 real**), preservando a integridade de SEO e indexação.
+  - A página 404 personalizada do segmento informativo orienta o usuário com atalho para o último resultado homologado ou histórico recente.
+  - O status HTTP 200 com tag `<meta name="robots" content="noindex">` é reservado **exclusivamente** para o estado `unavailable` (quando todo o repositório/snapshot de uma modalidade estiver indisponível no filesystem).
+  - **NUNCA inventar dezenas ou valores simulados (P2).**
 
 ---
 
@@ -491,7 +489,7 @@ O `adm-design` é a autoridade responsável por auditar e aprovar visualmente ca
 * [ ] **Lotofácil:** Grade 5×5 harmoniosa, números de 01 a 25. Púrpura vibrante com contraste $\ge 6.8:1$. Contador de 15 a 20 dezenas.
 * [ ] **Quina:** Grade 8×10, números de 01 a 80. Azul real com contraste $\ge 7.2:1$. Contador de 5 a 15 dezenas.
 * [ ] **Lotomania:**
-  - Grade 10×10 com **início obrigatório em "00"**.
+  - Grade 10×10 com universo 00 a 99 (D13), com **disposição visual fiel ao volante de papel físico: 01 a 99 e a dezena "00" posicionada no final do bilhete** (conforme `docs/11` §3.1 e função `dezenasDoVolante`).
   - Cor Laranja recalibrada obrigatória: `--semantic-lottery-lotomania: #c2410c;` comprovada com $\ge 4.5:1$ de contraste contra branco.
   - Regra de seleção estrita: Exatamente 50 dezenas (botão Conferir bloqueado até atingir 50).
   - Botão funcional "Aposta-Espelho" (`mirrorBet`), selecionando as 50 dezenas complementares.
