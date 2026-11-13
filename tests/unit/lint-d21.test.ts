@@ -78,3 +78,27 @@ describe('D21: (ferramentas) sem anúncios, scripts nem next/link', { timeout: 6
     expect(msgs.join('\n')).not.toMatch(/no-restricted-imports/);
   });
 });
+
+describe('D21: pastas do conferidor (confere/, volante/, conferidor/)', { timeout: 60_000 }, () => {
+  const PASTAS = [
+    'src/components/confere/BetBoard.tsx',
+    'src/components/volante/VolanteGrid.tsx',
+    'src/components/conferidor/Volante.tsx',
+  ];
+
+  it.each(PASTAS)('bloqueia next/link e anúncios em %s', async (file) => {
+    const msgs = await ruleIds(
+      `import Link from 'next/link';\nimport { AdSlot } from '@/components/ads/AdSlot';\nexport const x = [Link, AdSlot];`,
+      file,
+    );
+    expect(msgs.join('\n')).toMatch(/no-restricted-imports.*D21/);
+  });
+
+  it.each(PASTAS)('bloqueia src/data (boundaries) em %s', async (file) => {
+    const msgs = await ruleIds(
+      `import { getDrawService } from '@/data/service';\nexport const x = getDrawService;`,
+      file,
+    );
+    expect(msgs.join('\n')).toMatch(/boundaries\/dependencies.*src\/data/);
+  });
+});

@@ -86,9 +86,7 @@ test.describe('Fase C — conferidor individual (concurso 3084 real)', () => {
     ).toBeVisible();
     await expect(page.getByText('Zona segura e privada')).toBeVisible();
     await expect(page.getByText(/Conferindo contra o concurso 3084/)).toBeVisible();
-    await expect(
-      page.getByText('Selecione mais 6 dezenas para completar um jogo simples'),
-    ).toBeVisible();
+    await expect(page.getByText('Marque mais 6 dezenas para um jogo válido')).toBeVisible();
 
     // Marca as 6 dezenas REAIS do concurso → Sena (1 cota, valor do fixture).
     await marcarDezenas(page, DEZENAS_3084);
@@ -105,9 +103,7 @@ test.describe('Fase C — conferidor individual (concurso 3084 real)', () => {
 
     // Limpar zera a aposta e o contador volta ao estado inicial.
     await page.getByRole('button', { name: 'Limpar' }).click();
-    await expect(
-      page.getByText('Selecione mais 6 dezenas para completar um jogo simples'),
-    ).toBeVisible();
+    await expect(page.getByText('Marque mais 6 dezenas para um jogo válido')).toBeVisible();
 
     // Aposta sem acertos → mensagem amigável "Não foi premiado".
     await marcarDezenas(page, DEZENAS_FORA);
@@ -115,9 +111,7 @@ test.describe('Fase C — conferidor individual (concurso 3084 real)', () => {
 
     // Limpeza final: a aposta some (nada persistido).
     await page.getByRole('button', { name: 'Limpar' }).click();
-    await expect(
-      page.getByText('Selecione mais 6 dezenas para completar um jogo simples'),
-    ).toBeVisible();
+    await expect(page.getByText('Marque mais 6 dezenas para um jogo válido')).toBeVisible();
   });
 
   test('faixa 6–20: 20 dezenas = 38.760 jogos e o 21º clique é no-op', async ({ page }) => {
@@ -126,11 +120,14 @@ test.describe('Fase C — conferidor individual (concurso 3084 real)', () => {
       page,
       Array.from({ length: 20 }, (_, i) => i + 1),
     );
-    await expect(page.getByText('Limite máximo de 20 dezenas atingido')).toBeVisible();
-    await expect(page.getByText('20 dezenas = 38.760 jogos simples equivalentes')).toBeVisible();
-    // 21ª dezena é ignorada (limite respeitado na UI).
-    await page.getByRole('checkbox', { name: /^Dezena 21(, marcada)?$/ }).click();
-    await expect(page.getByText('20 dezenas = 38.760 jogos simples equivalentes')).toBeVisible();
+    await expect(page.getByText('Limite de 20 dezenas atingido')).toBeVisible();
+    await expect(page.getByText('R$\u00A0232.560,00')).toBeVisible();
+    // 21ª dezena: aria-disabled (B6) e o clique é ignorado — contador não muda.
+    const vigesimaPrimeira = page.getByRole('checkbox', { name: /^Dezena 21$/ });
+    await expect(vigesimaPrimeira).toHaveAttribute('aria-disabled', 'true');
+    await vigesimaPrimeira.click({ force: true });
+    await expect(page.getByText('Dezenas marcadas')).toBeVisible();
+    await expect(page.locator('aside[aria-label="Seu jogo"] b').first()).toHaveText('20');
   });
 
   test('privacidade: nenhuma aposta/dezena sai do navegador durante o fluxo', async ({ page }) => {

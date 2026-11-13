@@ -1,0 +1,851 @@
+/**
+ * Implementação dos comandos da CLI de ingestão (docs/09 §4.2/§4.4/§4.5).
+ * A fonte de rede é INJETÁVEL para os testes com servidor local (nunca por
+ * env); em produção `createDefaultClient` usa a cadeia D26:
+ * caixaPrimary → caixaSecondary → communityGuidi → communityLoteriasApi.
+ *
+ * Datas de sorteio NUNCA são inventadas: sem fonte válida, o comando sai com
+ * código 2 sem gravar (D10/D28). Backfill IMPLEMENTADO mas NÃO EXECUTADO sem
+ * liberação do manager (D30).
+ */
+
+import type { Draw, LotteryId } from '../../lotteries/core/types';
+import {
+  ConsistencyError,
+  adaptCaixaMegaSena,
+  adaptCommunityMegaSena,
+} from '../../lotteries/megasena/adapter';
+import {
+  lockIsOurs,
+  readExisting,
+  withLock,
+  mergeDraws,
+  writeSnapshot,
+  LockBusyError,
+  SnapshotCorruptError,
+  type ExistingSnapshot,
+} from '../repository/store';
+
+/** Lock perdido durante a execução (docs/13 ALTO-2): aborta sem gravar. */
+export class LockLostError extends Error {}
+import type { FetchResult } from '../sources/http';
+import { fetchSourceJson } from '../sources/http';
+import { ALLOWED_SOURCES, type SourceId } from '../sources/hosts';
+
+export const EXIT_OK = 0;
+export const EXIT_ALL_SOURCES_FAILED = 2;
+export const EXIT_PAYLOAD_REJECTED = 3;
+export const EXIT_SNAPSHOT_CORRUPT = 4;
+export const EXIT_LOCK_BUSY = 5;
+export const EXIT_USAGE = 64;
+
+export interface CliOptions {
+  dataDir: string;
+  lottery: LotteryId;
+  dryRun: boolean;
+  nowIso?: string; // só em teste (flag --now)
+  /** SOMENTE TESTES: fontes/base injetadas para o servidor local (nunca env). */
+  sources?: SourceId[];
+  sourceBases?: SourceBases;
+}
+
+export type FetchFn = (url: string) => Promise<FetchResult>;
+
+/** Cliente padrão: HTTPS 443 na allowlist fixa, SSRF-safe (docs/09 §4.3). */
+export const defaultFetch: FetchFn = (url) => fetchSourceJson(url);
+
+/** URL por fonte (docs/09 §4.3): montada só com constantes + número inteiro. */
+export type SourceBases = Partial<Record<SourceId, string>>;
+
+export function buildSourceUrl(
+  source: SourceId,
+  lottery: LotteryId,
+  contest: number | null,
+  bases: SourceBases = {},
+): string {
+  const base = bases[source] ?? ALLOWED_SOURCES[source];
+  return `${base}/${lottery}${contest === null ? '' : `/${contest}`}`;
+}
+
+/** Adaptador por fonte (espelho loteriascaixa tem formato próprio). */
+function adaptFor(
+  source: SourceId,
+  body: string,
+  url: string,
+  fetchedAt: string,
+  sha256: string,
+): Draw {
+  const raw = JSON.parse(body) as unknown;
+  if (source === 'communityLoteriasApi') {
+    return adaptCommunityMegaSena(raw, {
+      kind: 'fallback-comunitario',
+      url,
+      fetchedAt,
+      verifiedOfficial: false,
+      sha256,
+    });
+  }
+  return adaptCaixaMegaSena(
+    raw,
+    source === 'caixaPrimary' || source === 'caixaSecondary'
+      ? { kind: 'caixa-oficial', url, fetchedAt, verifiedOfficial: true, sha256 }
+      : { kind: 'fallback-comunitario', url, fetchedAt, verifiedOfficial: false, sha256 },
+    { nowIso: fetchedAt },
+  );
+}
+
+/** Ordem de fontes (D26): oficial primeiro, guidi antes do Heroku. */
+const SOURCE_ORDER: SourceId[] = [
+  'caixaPrimary',
+  'caixaSecondary',
+  'communityGuidi',
+  'communityLoteriasApi',
+];
+
+/** Fontes da execução (produção = D26; testes injetam via CliOptions). */
+function chain(options: CliOptions): SourceId[] {
+  return options.sources ?? SOURCE_ORDER;
+}
+
+/** Bases das fontes da execução (produção = ALLOWED_SOURCES fixo). */
+function chainBases(options: CliOptions): SourceBases {
+  return options.sourceBases ?? {};
+}
+
+export type IngestLog = (event: string, fields?: Record<string, unknown>) => void;
+
+function createLogger(): IngestLog {
+  const log: IngestLog = (event, fields = {}) => {
+    process.stdout.write(
+      `${JSON.stringify({ ts: new Date().toISOString(), level: 'info', event, ...fields })}\n`,
+    );
+  };
+  return log;
+}
+
+interface FetchChainOutcome {
+  draw: Draw | null;
+  bytes: number;
+  url: string | null;
+  source: SourceId | null;
+  fetchedAt: string;
+  sha256: string;
+  /** payload rejeitado por schema/consistência (código 3; falha fechada). */
+  rejected: boolean;
+}
+
+/** Percorre a cadeia de fontes; HTTP 500/4xx = tenta a próxima. */
+async function fetchContest(
+  fetchFn: FetchFn,
+  lottery: LotteryId,
+  contest: number | null,
+  log: IngestLog,
+  sources: SourceId[],
+  bases: SourceBases,
+): Promise<FetchChainOutcome> {
+  for (const source of sources) {
+    const url = buildSourceUrl(source, lottery, contest, bases);
+    let body = '';
+    let status = 0;
+    let sha256 = '';
+    try {
+      const result = await fetchFn(url);
+      body = result.body;
+      status = result.status;
+      sha256 = result.sha256;
+    } catch (err) {
+      log('ingest.source_failed', { lottery, source, url, error: String(err).slice(0, 200) });
+      continue;
+    }
+    if (status >= 400) {
+      log('ingest.source_failed', { lottery, source, url, httpStatus: status });
+      continue; // HTTP 500 = "indisponível": próxima fonte (docs/09 §4.3)
+    }
+    const fetchedAt = new Date().toISOString();
+    try {
+      const draw = adaptFor(source, body, url, fetchedAt, sha256);
+      log('ingest.fetched', {
+        lottery,
+        contest: draw.contest,
+        source,
+        bytes: body.length,
+      });
+      return { draw, bytes: body.length, url, source, fetchedAt, sha256, rejected: false };
+    } catch (err) {
+      if (err instanceof ConsistencyError) {
+        log('ingest.payload_rejected', {
+          lottery,
+          source,
+          url,
+          error: String(err.message).slice(0, 200),
+        });
+        // Payload rejeitado: NÃO tenta outra fonte para o mesmo concurso
+        // (falha fechada; divergência real precisa de alerta humano).
+        return { draw: null, bytes: 0, url, source, fetchedAt, sha256, rejected: true };
+      }
+      // JSON inválido: tenta a próxima fonte (resposta não-JSON = fonte quebrada).
+      log('ingest.source_failed', { lottery, source, url, error: String(err).slice(0, 160) });
+      continue;
+    }
+  }
+  return {
+    draw: null,
+    bytes: 0,
+    url: null,
+    source: null,
+    fetchedAt: new Date().toISOString(),
+    sha256: '',
+    rejected: false,
+  };
+}
+
+interface PersistOutcome {
+  exitCode: number;
+  lastFetchedAt: string;
+}
+
+/** Grava sob lock, respeitando --dry-run. */
+async function persist(
+  options: CliOptions,
+  log: IngestLog,
+  incoming: Draw[],
+): Promise<PersistOutcome> {
+  let lastFetchedAt = '';
+  try {
+    await withLock(options.dataDir, options.lottery, 'persist', async () => {
+      const existing = readExisting(options.dataDir, options.lottery);
+      const merged = mergeDraws(existing.draws, incoming);
+      if (merged.officialChanged) {
+        log('ingest.official_changed', {
+          lottery: options.lottery,
+          contests: merged.changedContests,
+        });
+        lastFetchedAt = existing.meta?.lastFetchedAt ?? '';
+        return;
+      }
+      lastFetchedAt =
+        incoming.length > 0
+          ? (incoming[incoming.length - 1] as Draw).source.fetchedAt
+          : (existing.meta?.lastFetchedAt ?? '');
+      if (options.dryRun) {
+        log('ingest.dry_run', {
+          lottery: options.lottery,
+          added: merged.added,
+          updated: merged.updated,
+          total: merged.draws.length,
+        });
+        return;
+      }
+      const partial = merged.draws.filter((d) => d.status === 'parcial').map((d) => d.contest);
+      const unverified = merged.draws
+        .filter((d) => !d.source.verifiedOfficial)
+        .map((d) => d.contest);
+      writeSnapshot(options.dataDir, options.lottery, merged.draws, {
+        lastFetchedAt,
+        checkedAt: new Date().toISOString(),
+        partialContests: partial,
+        unverifiedContests: unverified,
+        command: 'ingest',
+      });
+      log('ingest.written', {
+        lottery: options.lottery,
+        total: merged.draws.length,
+        added: merged.added,
+        updated: merged.updated,
+      });
+    });
+    return { exitCode: EXIT_OK, lastFetchedAt };
+  } catch (err) {
+    if (err instanceof SnapshotCorruptError) {
+      log('ingest.snapshot_corrupt', {
+        lottery: options.lottery,
+        error: String(err.message).slice(0, 200),
+      });
+      return { exitCode: EXIT_SNAPSHOT_CORRUPT, lastFetchedAt };
+    }
+    if (err instanceof LockBusyError) {
+      log('ingest.lock_busy', { lottery: options.lottery });
+      return { exitCode: EXIT_LOCK_BUSY, lastFetchedAt };
+    }
+    if (err instanceof LockLostError) {
+      log('ingest.lock_lost', {
+        lottery: options.lottery,
+        error: String(err.message).slice(0, 200),
+      });
+      return { exitCode: EXIT_LOCK_BUSY, lastFetchedAt };
+    }
+    throw err;
+  }
+}
+
+/** `latest`: busca o último; se maior que o salvo, busca os que faltam (≤20/exec). */
+/** Lê o snapshot existente; corrompido → log + `null` (código 4 na chamada). */
+function readExistingSafe(options: CliOptions, log: IngestLog): ExistingSnapshot | null {
+  try {
+    return readExisting(options.dataDir, options.lottery);
+  } catch (err) {
+    if (err instanceof SnapshotCorruptError) {
+      log('ingest.snapshot_corrupt', {
+        lottery: options.lottery,
+        error: String(err.message).slice(0, 200),
+      });
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function runLatest(
+  options: CliOptions,
+  fetchFn: FetchFn = defaultFetch,
+): Promise<number> {
+  const log = createLogger();
+  const existing = readExistingSafe(options, log);
+  if (existing === null) {
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode: EXIT_SNAPSHOT_CORRUPT,
+    });
+    return EXIT_SNAPSHOT_CORRUPT;
+  }
+  const lastSaved =
+    existing.draws.length > 0 ? (existing.draws[existing.draws.length - 1] as Draw).contest : 0;
+
+  const latest = await fetchContest(
+    fetchFn,
+    options.lottery,
+    null,
+    log,
+    chain(options),
+    chainBases(options),
+  );
+  if (!latest.draw) {
+    const code = latest.rejected ? EXIT_PAYLOAD_REJECTED : EXIT_ALL_SOURCES_FAILED;
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode: code,
+    });
+    return code;
+  }
+  const newest = latest.draw.contest;
+  if (newest <= lastSaved) {
+    log('ingest.nothing_new', { lottery: options.lottery, lastSaved, newest });
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode: EXIT_OK,
+    });
+    return EXIT_OK;
+  }
+  const from = Math.max(lastSaved + 1, newest - 19); // máx. 20 por execução
+  const pending: Draw[] = [];
+  for (let n = from; n <= newest; n++) {
+    const fetched = await fetchContest(
+      fetchFn,
+      options.lottery,
+      n,
+      log,
+      chain(options),
+      chainBases(options),
+    );
+    if (!fetched.draw) {
+      const code = fetched.rejected ? EXIT_PAYLOAD_REJECTED : EXIT_ALL_SOURCES_FAILED;
+      log('ingest.summary', {
+        added: 0,
+        updated: 0,
+        partial: 0,
+        unverified: 0,
+        durationMs: 0,
+        exitCode: code,
+      });
+      return code;
+    }
+    pending.push(fetched.draw);
+  }
+  const outcome = await persist(options, log, pending);
+  log('ingest.summary', {
+    added: 0,
+    updated: 0,
+    partial: 0,
+    unverified: 0,
+    durationMs: 0,
+    exitCode: outcome.exitCode,
+  });
+  return outcome.exitCode;
+}
+
+/** `contest --number=N`: um concurso específico, para correção pontual. */
+export async function runContest(
+  options: CliOptions,
+  contest: number,
+  fetchFn: FetchFn = defaultFetch,
+): Promise<number> {
+  const log = createLogger();
+  const fetched = await fetchContest(
+    fetchFn,
+    options.lottery,
+    contest,
+    log,
+    chain(options),
+    chainBases(options),
+  );
+  if (!fetched.draw) {
+    const code = fetched.rejected ? EXIT_PAYLOAD_REJECTED : EXIT_ALL_SOURCES_FAILED;
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode: code,
+    });
+    return code;
+  }
+  const outcome = await persist(options, log, [fetched.draw]);
+  log('ingest.summary', {
+    added: 0,
+    updated: 0,
+    partial: 0,
+    unverified: 0,
+    durationMs: 0,
+    exitCode: outcome.exitCode,
+  });
+  return outcome.exitCode;
+}
+
+/** `refresh-partial`: rebusca concursos `parcial` (≤3/exec). */
+export async function runRefreshPartial(
+  options: CliOptions,
+  fetchFn: FetchFn = defaultFetch,
+): Promise<number> {
+  const log = createLogger();
+  const existing = readExistingSafe(options, log);
+  if (existing === null) {
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode: EXIT_SNAPSHOT_CORRUPT,
+    });
+    return EXIT_SNAPSHOT_CORRUPT;
+  }
+  const partials = existing.draws
+    .filter((d: Draw) => d.status === 'parcial')
+    .map((d: Draw) => d.contest)
+    .slice(0, 3);
+  if (partials.length === 0) {
+    log('ingest.nothing_partial', { lottery: options.lottery });
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode: EXIT_OK,
+    });
+    return EXIT_OK;
+  }
+  const incoming: Draw[] = [];
+  for (const contest of partials) {
+    const fetched = await fetchContest(
+      fetchFn,
+      options.lottery,
+      contest,
+      log,
+      chain(options),
+      chainBases(options),
+    );
+    if (fetched.draw) {
+      incoming.push(fetched.draw);
+    }
+  }
+  if (incoming.length === 0) {
+    return EXIT_ALL_SOURCES_FAILED;
+  }
+  const outcome = await persist(options, log, incoming);
+  log('ingest.summary', {
+    added: 0,
+    updated: 0,
+    partial: partials.length,
+    unverified: 0,
+    durationMs: 0,
+    exitCode: outcome.exitCode,
+  });
+  return outcome.exitCode;
+}
+
+/** `reconcile`: confere na CAIXA os não verificados (≤10/exec); oficial prevalece. */
+export async function runReconcile(
+  options: CliOptions,
+  fetchFn: FetchFn = defaultFetch,
+): Promise<number> {
+  const log = createLogger();
+  const existing = readExistingSafe(options, log);
+  if (existing === null) {
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode: EXIT_SNAPSHOT_CORRUPT,
+    });
+    return EXIT_SNAPSHOT_CORRUPT;
+  }
+  const unverified = existing.draws
+    .filter((d) => !d.source.verifiedOfficial)
+    .map((d) => d.contest)
+    .slice(0, 10);
+  if (unverified.length === 0) {
+    log('ingest.nothing_unverified', { lottery: options.lottery });
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode: EXIT_OK,
+    });
+    return EXIT_OK;
+  }
+  let divergences = 0;
+  const incoming: Draw[] = [];
+  for (const contest of unverified) {
+    // reconcile usa SÓ fontes oficiais (docs/09 §4.2).
+    let official: FetchChainOutcome | null = null;
+    for (const source of ['caixaPrimary', 'caixaSecondary'] as SourceId[]) {
+      const url = buildSourceUrl(source, options.lottery, contest, chainBases(options));
+      try {
+        const result = await fetchFn(url);
+        const fetchedAt = new Date().toISOString();
+        official = {
+          draw: adaptCaixaMegaSena(
+            JSON.parse(result.body) as unknown,
+            {
+              kind: 'caixa-oficial',
+              url,
+              fetchedAt,
+              verifiedOfficial: true,
+              sha256: result.sha256,
+            },
+            { nowIso: fetchedAt },
+          ),
+          bytes: result.body.length,
+          url,
+          source,
+          fetchedAt,
+          sha256: result.sha256,
+          rejected: false,
+        };
+        break;
+      } catch (err) {
+        log('ingest.source_failed', {
+          lottery: options.lottery,
+          source,
+          url,
+          error: String(err).slice(0, 160),
+        });
+      }
+    }
+    if (!official || !official.draw) {
+      continue;
+    }
+    const current = existing.draws.find((d) => d.contest === contest);
+    if (current && !isSameNormalized(current, official.draw)) {
+      divergences += 1;
+      log('reconcile.divergence', { lottery: options.lottery, contest });
+    }
+    incoming.push(official.draw);
+  }
+  const outcome = await persist(options, log, incoming);
+  log('reconcile.done', { lottery: options.lottery, checked: unverified.length, divergences });
+  log('ingest.summary', {
+    added: 0,
+    updated: 0,
+    partial: 0,
+    unverified: unverified.length,
+    durationMs: 0,
+    exitCode: outcome.exitCode,
+  });
+  return outcome.exitCode;
+}
+
+/** `verify`: somente leitura — sha256, schema e consistência. */
+export async function runVerify(options: CliOptions): Promise<number> {
+  const log = createLogger();
+  try {
+    await withLock(options.dataDir, options.lottery, 'verify', async () => {
+      const existing = readExisting(options.dataDir, options.lottery);
+      log('verify.ok', { lottery: options.lottery, count: existing.draws.length });
+    });
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode: EXIT_OK,
+    });
+    return EXIT_OK;
+  } catch (err) {
+    if (err instanceof SnapshotCorruptError) {
+      log('verify.failed', { lottery: options.lottery, error: String(err.message).slice(0, 200) });
+      log('ingest.summary', {
+        added: 0,
+        updated: 0,
+        partial: 0,
+        unverified: 0,
+        durationMs: 0,
+        exitCode: EXIT_SNAPSHOT_CORRUPT,
+      });
+      return EXIT_SNAPSHOT_CORRUPT;
+    }
+    throw err;
+  }
+}
+
+/**
+ * `auto`: a cada 10 min — `latest` só na janela do dia de `nextDrawDate`
+ * (20:00–23:59, ou 11:00–14:00 aos domingos), mais refresh/reconcile se houver
+ * pendências. Fora da janela: nada e sai 0 (D17).
+ */
+export async function runAuto(
+  options: CliOptions,
+  fetchFn: FetchFn = defaultFetch,
+): Promise<number> {
+  const log = createLogger();
+  const existing = readExistingSafe(options, log);
+  if (existing === null) {
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode: EXIT_SNAPSHOT_CORRUPT,
+    });
+    return EXIT_SNAPSHOT_CORRUPT;
+  }
+  const last =
+    existing.draws.length > 0 ? (existing.draws[existing.draws.length - 1] as Draw) : null;
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const now = new Date(nowIso);
+  const fmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    hour12: false,
+    weekday: 'short',
+  });
+  const parts = fmt.formatToParts(now);
+  const get = (type: string): string => parts.find((p) => p.type === type)?.value ?? '';
+  const localDate = `${get('year')}-${get('month')}-${get('day')}`;
+  const hourRaw = get('hour');
+  const hour = hourRaw === '24' ? 0 : Number(hourRaw);
+  const weekday = get('weekday') === 'Sun' ? 0 : 1;
+
+  if (last && last.nextDrawDate !== undefined) {
+    const inWindow =
+      localDate === last.nextDrawDate &&
+      ((hour >= 20 && hour <= 23) || (weekday === 0 && hour >= 11 && hour <= 13));
+    if (!inWindow) {
+      log('auto.out_of_window', {
+        lottery: options.lottery,
+        localDate,
+        hour,
+        nextDrawDate: last.nextDrawDate,
+      });
+      log('ingest.summary', {
+        added: 0,
+        updated: 0,
+        partial: 0,
+        unverified: 0,
+        durationMs: 0,
+        exitCode: EXIT_OK,
+      });
+      return EXIT_OK;
+    }
+  } else if (last) {
+    // Sem nextDrawDate: fora da janela por definição (evita requisições à toa).
+    log('auto.no_next_draw_date', { lottery: options.lottery });
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode: EXIT_OK,
+    });
+    return EXIT_OK;
+  } else {
+    log('auto.no_snapshot', {
+      lottery: options.lottery,
+      note: 'use backfill (com liberacao do manager)',
+    });
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode: EXIT_OK,
+    });
+    return EXIT_OK;
+  }
+
+  let code = await runLatest(options, fetchFn);
+  if (code === EXIT_OK) {
+    code = await runRefreshPartial(options, fetchFn);
+  }
+  if (code === EXIT_OK) {
+    code = await runReconcile(options, fetchFn);
+  }
+  return code;
+}
+
+/**
+ * `backfill --from-api --start=A --end=B`: carga inicial do histórico pela
+ * API oficial (~1 req/5 s, em lotes de 50, D30). IMPLEMENTADO, mas NÃO
+ * EXECUTAR sem liberação explícita do manager (a flag exige --from-api).
+ */
+export async function runBackfill(
+  options: CliOptions,
+  start: number,
+  end: number,
+  fetchFn: FetchFn = defaultFetch,
+  spacingMs = 5000,
+): Promise<number> {
+  const log = createLogger();
+  if (start < 1 || end < start || end - start + 1 > 100_000) {
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode: EXIT_USAGE,
+    });
+    return EXIT_USAGE;
+  }
+  await withLock(
+    options.dataDir,
+    options.lottery,
+    'backfill',
+    async (token) => {
+      const existing = readExisting(options.dataDir, options.lottery);
+      let draws = existing.draws;
+      let batch: Draw[] = [];
+      for (let contest = start; contest <= end; contest++) {
+        const existingContest = draws.find((d) => d.contest === contest);
+        if (existingContest && existingContest.status === 'completo') {
+          continue; // já temos completo: pulamos (idempotente)
+        }
+        const fetched = await fetchContest(
+          fetchFn,
+          options.lottery,
+          contest,
+          log,
+          chain(options),
+          chainBases(options),
+        );
+        if (!fetched.draw) {
+          log('backfill.aborted', {
+            lottery: options.lottery,
+            contest,
+            note: 'recomece em contest (retomavel)',
+          });
+          throw new Error(`backfill interrompido em ${contest}`);
+        }
+        batch.push(fetched.draw);
+        if (batch.length >= 50) {
+          // ALTO-2: confere o token ANTES de cada persist (seção crítica menor).
+          if (!lockIsOurs(options.dataDir, options.lottery, token)) {
+            throw new LockLostError(
+              `lock de ${options.lottery} perdido durante o backfill (contest ${contest})`,
+            );
+          }
+          const merged = mergeDraws(draws, batch);
+          if (options.dryRun) {
+            log('ingest.dry_run', { lottery: options.lottery, added: merged.added });
+          } else {
+            writeSnapshot(options.dataDir, options.lottery, merged.draws, {
+              lastFetchedAt: (batch[batch.length - 1] as Draw).source.fetchedAt,
+              checkedAt: new Date().toISOString(),
+              partialContests: merged.draws
+                .filter((d) => d.status === 'parcial')
+                .map((d) => d.contest),
+              unverifiedContests: merged.draws
+                .filter((d) => !d.source.verifiedOfficial)
+                .map((d) => d.contest),
+              command: 'backfill',
+            });
+          }
+          draws = merged.draws;
+          batch = [];
+        }
+        await sleep(spacingMs); // ~1 req/5 s (D30)
+      }
+      if (batch.length > 0) {
+        if (!lockIsOurs(options.dataDir, options.lottery, token)) {
+          throw new LockLostError(
+            `lock de ${options.lottery} perdido durante o backfill (lote final)`,
+          );
+        }
+        const merged = mergeDraws(draws, batch);
+        if (!options.dryRun) {
+          writeSnapshot(options.dataDir, options.lottery, merged.draws, {
+            lastFetchedAt: (batch[batch.length - 1] as Draw).source.fetchedAt,
+            checkedAt: new Date().toISOString(),
+            partialContests: merged.draws
+              .filter((d) => d.status === 'parcial')
+              .map((d) => d.contest),
+            unverifiedContests: merged.draws
+              .filter((d) => !d.source.verifiedOfficial)
+              .map((d) => d.contest),
+            command: 'backfill',
+          });
+        }
+        draws = merged.draws;
+      }
+      log('backfill.done', { lottery: options.lottery, total: draws.length });
+    },
+    { heartbeatMs: 60_000 }, // lease renovado durante o backfill longo (ALTO-2)
+  );
+  log('ingest.summary', {
+    added: 0,
+    updated: 0,
+    partial: 0,
+    unverified: 0,
+    durationMs: 0,
+    exitCode: EXIT_OK,
+  });
+  return EXIT_OK;
+}
+
+/** Igualdade normalizada (sem source) para o reconcile (P12). */
+function isSameNormalized(a: Draw, b: Draw): boolean {
+  const copyA: Draw = { ...a };
+  const copyB: Draw = { ...b };
+  delete (copyA as Partial<Draw>).source;
+  delete (copyB as Partial<Draw>).source;
+  return JSON.stringify(copyA) === JSON.stringify(copyB);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}

@@ -228,6 +228,9 @@ As páginas usam `getLottery(slug)` do `registry.ts` e são genéricas (`app/[lo
 - [x] docs/08 (auditor-seg, revisão formal do C0, GO condicionado): A1 → D21, M3 → D22, M2 → D23, M1 → D11, A2/M4/M5/M6/B5/B6 → critérios no docs/05 e requisitos no docs/06, M7 → removido do backlog. Os bloqueios de scaffold (A1) e de API (M3) estão **resolvidos no plano**.
 - [ ] docs/02 (adm-design): ajustes da B2 listados na §13.
 - [ ] docs/01, 03 e 07: correções pendentes (B1, B3, B4 do docs/08; §12 deste doc).
+- [ ] docs/13 (auditor-seg, auditoria breve de 2026-11-12, 0 crítico / 2 altos / 3 médios / 2 baixos): ALTO-1 (`readExisting` fail-closed: vazio só se ambos os arquivos dão ENOENT), ALTO-2 (lock por lease com token de posse e renovação; não tomar por idade sem dono comprovadamente morto), MEDIO-1 (`http.ts`: classificação por CIDR, inclusive IPv6 mapeado em hex) e MEDIO-3 (`tryFsync` best-effort só no Windows) com o op-logica; MEDIO-2 (E2E de privacidade com aposta sentinela em `/conferir` e `/[loteria]/conferir`, inclusive após navegação) com o op-front. Depois das correções, o auditor-seg reavalia os altos e médios.
+- [x] docs/13 BAIXO-1: actions do CI fixadas por SHA verificado (`checkout` e `setup-node` v4.4.0), em 2026-11-12.
+- [ ] docs/13 BAIXO-2, **bloqueante para ligar AdSense/CMP**: antes de qualquer script de anúncio ou consentimento, revisar a CSP aplicada na classe informativa (`src/lib/security/headers.ts`, hoje com `unsafe-inline` em script e style) e a serialização de JSON-LD (escapar `<`, `>`, `&`, U+2028 e U+2029; nunca interpolar dado externo em script inline sem isso). Nenhuma exceção da classe informativa passa para a classe ferramentas (D21). Responsáveis: adm-eng e auditor-seg.
 
 ## 11. Decisões de consolidação (resolvem divergências entre docs)
 

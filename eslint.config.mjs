@@ -37,6 +37,19 @@ const d21NavigationRules = [
   },
 ];
 
+/**
+ * Pastas do conferidor (Client Components que manipulam a aposta, D21/P1). A pasta
+ * real é `components/confere/`; `volante/` vem do docs/11; `conferidor/` é o nome
+ * original do docs/06. Todas recebem as mesmas regras (sem next/link, ads, analytics
+ * e sem src/data).
+ */
+const CONFERIDOR_DIRS = [
+  'src/components/conferidor',
+  'src/components/confere',
+  'src/components/volante',
+];
+const CONFERIDOR_GLOBS = CONFERIDOR_DIRS.map((d) => `${d}/**/*.{ts,tsx}`);
+
 const ADS_PATTERNS = [
   '@/components/ads',
   '@/components/ads/*',
@@ -123,7 +136,7 @@ const config = [
 
   // D21 — root layout (ferramentas) e conferidor: zero terceiros e nada de next/link.
   {
-    files: ['src/app/(ferramentas)/**/*.{ts,tsx}', 'src/components/conferidor/**/*.{ts,tsx}'],
+    files: ['src/app/(ferramentas)/**/*.{ts,tsx}', ...CONFERIDOR_GLOBS],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -169,7 +182,7 @@ const config = [
         { type: 'lotteries', pattern: 'src/lotteries' },
         { type: 'data', pattern: 'src/data' },
         { type: 'ads', pattern: 'src/components/ads' },
-        { type: 'conferidor', pattern: 'src/components/conferidor' },
+        ...CONFERIDOR_DIRS.map((pattern) => ({ type: 'conferidor', pattern })),
       ],
     },
     rules: {
@@ -275,7 +288,7 @@ const config = [
   {
     files: [
       'src/app/(ferramentas)/**/*.{ts,tsx}',
-      'src/components/conferidor/**/*.{ts,tsx}',
+      ...CONFERIDOR_GLOBS,
       'src/app/**/not-found.tsx',
       'src/app/global-not-found.tsx',
     ],

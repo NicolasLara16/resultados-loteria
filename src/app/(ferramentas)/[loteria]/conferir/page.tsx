@@ -6,7 +6,10 @@ import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
 import { BetBoard } from '@/components/confere/BetBoard';
-import { getLottery } from '@/lotteries/core/registry';
+import { GameSelector } from '@/components/volante/GameSelector';
+import { VolanteBoard } from '@/components/volante/VolanteBoard';
+import { VOLANTE_MODALIDADES } from '@/components/volante/config';
+import { getLottery, listEnabled } from '@/lotteries/core/registry';
 import { getDrawService } from '@/lib/ui/draw-service';
 
 interface PageProps {
@@ -26,10 +29,14 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 }
 
 /**
- * Conferidor individual da modalidade (docs/10 §2, Tela 5; Fase C).
+ * Conferidor individual da modalidade (docs/10 §2 Tela 5 + docs/11 N6).
  * Dinâmico com CSP nonce (D21/D4); o concurso chega no payload SSR e a aposta
- * NUNCA sai do navegador. `?concurso=N` é público (D3): só escolhe contra qual
- * concurso conferir — a aposta continua fora da URL.
+ * NUNCA sai do navegador. `?concurso=N` é público (D3).
+ *
+ * Parecer B1: o seletor entre modalidades é feita de LINKS `<a href>` (não há
+ * troca no cliente) e cada página recebe o concurso da PRÓPRIA modalidade.
+ * Modalidades com `rules` (Fase C) usam o BetBoard; as demais usam o volante
+ * estrutural (andaime N6) com conferência desabilitada até N2/N4.
  */
 export default async function ConferirLoteriaPage({ params, searchParams }: PageProps) {
   await connection();
@@ -37,15 +44,19 @@ export default async function ConferirLoteriaPage({ params, searchParams }: Page
   const lottery = getLottery(loteria);
   if (!lottery) notFound();
 
+  const volanteConfig = VOLANTE_MODALIDADES.find((m) => m.slug === lottery.slug);
   const rules = lottery.rules;
   const { concurso } = await searchParams;
-  const service = getDrawService();
 
-  let drawState: Awaited<ReturnType<typeof service.getLatest>>;
-  if (concurso && /^[1-9][0-9]{0,5}$/.test(concurso)) {
-    drawState = await service.getByNumber(lottery.id, Number(concurso));
-  } else {
-    drawState = await service.getLatest(lottery.id);
+  // Dados: só são buscados quando a modalidade tem regras (conferência real).
+  type EstadoDraw = Awaited<ReturnType<ReturnType<typeof getDrawService>['getLatest']>>;
+  let drawState: EstadoDraw | null = null;
+  if (rules) {
+    const service = getDrawService();
+    drawState =
+      concurso && /^[1-9][0-9]{0,5}$/.test(concurso)
+        ? await service.getByNumber(lottery.id, Number(concurso))
+        : await service.getLatest(lottery.id);
   }
 
   const titulo = `Conferir apostas da ${lottery.name}`;
@@ -53,6 +64,14 @@ export default async function ConferirLoteriaPage({ params, searchParams }: Page
   return (
     <Container className="py-8 sm:py-12">
       <h1 className="text-2xl font-bold sm:text-3xl">{titulo}</h1>
+
+      <div className="mt-6">
+        <GameSelector
+          modalidades={VOLANTE_MODALIDADES}
+          activeSlug={lottery.slug}
+          enabledSlugs={listEnabled().map((m) => m.slug)}
+        />
+      </div>
 
       <Card className="mt-6">
         {/* Selo de zona segura (docs/02 §4.4, item 3). */}
@@ -63,17 +82,7 @@ export default async function ConferirLoteriaPage({ params, searchParams }: Page
         </p>
       </Card>
 
-      {!rules && (
-        <div className="mt-6">
-          <Card>
-            <p className="text-sm text-text-muted">
-              O conferidor desta modalidade ainda não está disponível. Volte mais tarde.
-            </p>
-          </Card>
-        </div>
-      )}
-
-      {rules && drawState.state === 'unavailable' && (
+      {rules && drawState?.state === 'unavailable' && (
         <div className="mt-6 space-y-4">
           <UnavailableNotice reason={drawState.reason} />
           {/* docs/10 §4.1 item 3: indisponível → volante desabilitado. */}
@@ -83,9 +92,15 @@ export default async function ConferirLoteriaPage({ params, searchParams }: Page
         </div>
       )}
 
-      {rules && (drawState.state === 'ok' || drawState.state === 'stale') && (
+      {rules && (drawState?.state === 'ok' || drawState?.state === 'stale') && (
         <div className="mt-6">
           <BetBoard lotteryId={lottery.id} draw={drawState.data} contest={drawState.data.contest} />
+        </div>
+      )}
+
+      {!rules && volanteConfig && (
+        <div className="mt-6">
+          <VolanteBoard config={volanteConfig} />
         </div>
       )}
     </Container>

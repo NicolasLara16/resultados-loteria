@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { NumberGrid } from '../NumberGrid';
 
 /** React SSR insere <!-- --> entre nós de texto adjacentes. */
-function limparComentarios(html: string): string {
+function limpar(html: string): string {
   return html.replace(/<!--[\s\S]*?-->/g, '');
 }
 
@@ -16,26 +16,34 @@ function markup(props: Partial<Parameters<typeof NumberGrid>[0]> = {}) {
     selectedNumbers: [],
     onToggleNumber: () => {},
   };
-  return limparComentarios(renderToStaticMarkup(<NumberGrid {...base} {...props} />));
+  return limpar(renderToStaticMarkup(<NumberGrid {...base} {...props} />));
 }
 
-describe('NumberGrid (volante interativo, docs/10 §3.2/§5.1)', () => {
+describe('NumberGrid (volante interativo, visual do protótipo + docs/10 §3.2/§5.1)', () => {
   it('grade com role=group e aria-label do universo', () => {
     const html = markup();
     expect(html).toContain('role="group"');
-    expect(html).toContain('aria-label="Volante de dezenas da modalidade de 1 a 60"');
+    expect(html).toContain('aria-label="Volante de dezenas de 1 a 60"');
   });
 
-  it('60 botões com role=checkbox, aria-checked=false e alvo 44px', () => {
+  it('60 células role=checkbox com aria-checked=false (bolas do protótipo)', () => {
     const html = markup();
     expect(html.split('role="checkbox"').length - 1).toBe(60);
     expect(html.split('aria-checked="false"').length - 1).toBe(60);
-    expect(html).toContain('h-11 w-11');
+    // Células aspect-square grandes (bola visual, protótipo .cell).
+    expect(html).toContain('aspect-square');
+    expect(html).toContain('min-h-9');
+  });
+
+  it('grade de 10 colunas também no mobile (docs/11 §7)', () => {
+    const html = markup();
+    expect(html).toContain('volante-grid-10');
   });
 
   it('dezena marcada: aria-checked=true e aria-label natural (não "05")', () => {
     const html = markup({ selectedNumbers: [5] });
-    expect(html).toContain('aria-label="Dezena 5, marcada"');
+    expect(html).toContain('aria-label="Dezena 5"');
+    expect(html).not.toContain('Dezena 05');
     expect(html).toContain('aria-checked="true"');
     expect(html).toContain('>05<'); // EXIBIÇÃO com 2 dígitos, label natural
   });
@@ -46,15 +54,21 @@ describe('NumberGrid (volante interativo, docs/10 §3.2/§5.1)', () => {
     expect(html.split('tabindex="-1"').length - 1).toBe(59);
   });
 
-  it('acertos do concurso ganham o estilo hit (bg-success + anel)', () => {
+  it('acertos do concurso ganham o estilo hit (bg-success + anel, docs/10 §3.6)', () => {
     const html = markup({ drawnNumbers: [7] });
     expect(html).toContain('bg-success');
     expect(html).toContain('ring-2');
   });
 
-  it('disabled desabilita todos os botões e reduz a opacidade (docs/10 §4.1.3)', () => {
+  it('B6: limite por aria-disabled (preserva roving tabindex)', () => {
+    const html = markup({ limitReached: true });
+    expect(html.split('aria-disabled="true"').length - 1).toBe(60);
+    expect(html.split('disabled=""').length - 1).toBe(0);
+  });
+
+  it('disabled real: opacidade e botões desabilitados (docs/10 §4.1.3)', () => {
     const html = markup({ disabled: true });
-    expect(html.split('disabled=""').length - 1).toBeGreaterThanOrEqual(60);
     expect(html).toContain('opacity-60');
+    expect(html.split('disabled=""').length - 1).toBeGreaterThanOrEqual(60);
   });
 });

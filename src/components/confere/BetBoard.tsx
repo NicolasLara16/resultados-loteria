@@ -3,12 +3,13 @@
 import { useMemo, useState } from 'react';
 
 import { Badge } from '@/components/ui/Badge';
-import { Card } from '@/components/ui/Card';
-import { BetCounter } from './BetCounter';
-import { CheckerResult } from './CheckerResult';
+import { VolanteCard } from '@/components/volante/VolanteCard';
 import { NumberGrid } from './NumberGrid';
-import { completarSelecao, limparSelecao, toggleDezena } from './selecao';
+import { CheckerResult } from './CheckerResult';
 import { getRulesForClient } from './rules-client';
+import { completarSelecao, limparSelecao } from './selecao';
+import { formatBRLFromCents, formatInt } from '@/components/lottery/format';
+import { combinations } from '@/lotteries/core/combinatorics';
 import type {
   Bet,
   CheckOutcome,
@@ -26,12 +27,26 @@ export interface BetBoardProps {
   contest: number;
 }
 
+/** randomInt sem viés via crypto.getRandomValues (parecer B5; nunca Math.random). */
+function randomInt(maxInclusive: number): number {
+  const max = Math.floor(0xffffffff / (maxInclusive + 1)) * (maxInclusive + 1);
+  const buf = new Uint32Array(1);
+  let valor: number;
+  do {
+    crypto.getRandomValues(buf);
+    valor = buf[0] ?? 0;
+  } while (valor >= max);
+  return valor % (maxInclusive + 1);
+}
+
 /**
- * Orquestrador do conferidor individual (docs/10 §2, Tela 5; Fase C).
+ * Orquestrador do conferidor individual (docs/10 §2 Tela 5; Fase C) com o
+ * VISUAL do protótipo aprovado (docs/referencia/volante-prototipo.html):
+ * slip de papel à esquerda e painel "Seu jogo" à direita (empilhado <860px).
  * - a aposta vive SOMENTE em memória (estado React) — sem storage, sem rede;
- * - validação usa `module.rules.validate` e a conferência `module.rules.check`
- *   (D14, analítica) — ambas client-side, < 16 ms;
- * - nada aqui importa src/data/** (boundaries: conferidor não toca dados).
+ * - validação `rules.validate` e conferência `rules.check` (D14) client-side;
+ * - painel do protótipo: bolas, contagem, "Valor da aposta" (tabela
+ *   versionada em centavos D27), status e ações (B2).
  */
 export function BetBoard({ lotteryId, draw, contest }: BetBoardProps) {
   const rules: LotteryRules | undefined = useMemo(() => getRulesForClient(lotteryId), [lotteryId]);
@@ -40,94 +55,186 @@ export function BetBoard({ lotteryId, draw, contest }: BetBoardProps) {
 
   const pick = rules?.pick ?? { min: 6, max: 20 };
   const universe = rules?.universe ?? { min: 1, max: 60 };
+  const limitReached = selected.length >= pick.max;
+
+  const bet: Bet = { numbers: selected };
+  const validacao = rules?.validate(bet);
+  const invalido = validacao && !validacao.valid && selected.length > 0;
+  const mensagemErro = invalido ? (validacao.errors[0]?.message ?? null) : erroValidacao;
 
   const outcome: CheckOutcome | null = useMemo(() => {
     if (!rules || selected.length < pick.min || selected.length > pick.max) return null;
-    const bet: Bet = { numbers: selected };
-    const validacao = rules.validate(bet);
-    if (!validacao.valid) {
-      return null;
-    }
-    return rules.check(bet, draw);
+    const aposta: Bet = { numbers: selected };
+    if (!rules.validate(aposta).valid) return null;
+    return rules.check(aposta, draw);
   }, [rules, selected, draw, pick.min, pick.max]);
+
+  const jogos = selected.length >= pick.min ? combinations(selected.length, pick.min) : 0;
+  const preco = jogos * (rules?.price.value ?? 0);
+  const faltam = Math.max(0, pick.min - selected.length);
+  const pronto = outcome !== null;
 
   function alternar(n: number) {
     setErroValidacao(null);
-    setSelected((atual) => toggleDezena(atual, n, pick.max));
+    setSelected((atual) => {
+      if (atual.includes(n)) return atual.filter((d) => d !== n);
+      if (atual.length >= pick.max) return atual; // limite: painel anuncia (B6)
+      return [...atual, n].sort((a, b) => a - b);
+    });
   }
 
-  function validarAgora() {
-    if (!rules) return;
-    const bet: Bet = { numbers: selected };
-    const validacao = rules.validate(bet);
-    setErroValidacao(validacao.valid ? null : (validacao.errors[0]?.message ?? 'Aposta inválida.'));
+  function surpresinha() {
+    setErroValidacao(null);
+    const sorteadas = new Set(selected);
+    while (sorteadas.size < pick.min) {
+      sorteadas.add(randomInt(universe.max - universe.min) + universe.min);
+    }
+    setSelected([...sorteadas].sort((a, b) => a - b));
   }
 
-  const disabled = rules === undefined;
+  const status = mensagensStatus();
+
+  function mensagensStatus(): { texto: string; ok: boolean } {
+    if (mensagemErro) return { texto: mensagemErro, ok: false };
+    if (faltam > 0)
+      return {
+        texto: `Marque mais ${faltam} ${faltam === 1 ? 'dezena' : 'dezenas'} para um jogo válido.`,
+        ok: false,
+      };
+    if (limitReached && pick.max > pick.min)
+      return { texto: `Jogo válido. Limite de ${pick.max} dezenas atingido.`, ok: true };
+    return { texto: 'Jogo válido. Pronto para conferir.', ok: true };
+  }
 
   return (
-    <div className="space-y-6">
-      <p className="text-sm text-text-muted">
-        Conferindo contra o <strong>concurso {contest}</strong> ·{' '}
-        {draw.drawDate.split('-').reverse().join('/')}{' '}
-        {draw.status === 'parcial' && <Badge tone="neutral">rateio em apuração</Badge>}
-      </p>
-
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">Marque suas dezenas</h2>
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(280px,1fr)]">
+      {/* SLIP de papel (protótipo .slip) com a grade + ações. */}
+      <VolanteCard
+        name="Marque suas dezenas"
+        resumo={`Conferindo contra o concurso ${contest} · ${draw.drawDate.split('-').reverse().join('/')}${draw.status === 'parcial' ? ' · rateio em apuração' : ''}`}
+        themeToken="mega-sena"
+      >
+        {draw.status === 'parcial' && (
+          <p className="mb-3">
+            <Badge tone="neutral">Rateio em apuração pela CAIXA</Badge>
+          </p>
+        )}
+        <div className="mt-3">
+          <NumberGrid
+            universe={universe}
+            selectedNumbers={selected}
+            drawnNumbers={pronto ? draw.numbers : undefined}
+            onToggleNumber={alternar}
+            disabled={rules === undefined}
+            limitReached={limitReached}
+            cols={10}
+          />
+        </div>
+        <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={surpresinha}
+            disabled={limitReached}
+            className="inline-flex min-h-11 items-center justify-center rounded-xl border-[1.5px] border-border bg-surface px-4 text-sm font-semibold text-text hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Surpresinha
+          </button>
           <button
             type="button"
             onClick={() => {
               setErroValidacao(null);
               setSelected(limparSelecao());
             }}
-            disabled={disabled}
-            className="inline-flex min-h-11 items-center rounded-lg border border-border bg-surface px-4 text-sm font-semibold text-text hover:bg-surface-muted"
+            disabled={selected.length === 0}
+            className="inline-flex min-h-11 items-center justify-center rounded-xl border-[1.5px] border-border bg-surface px-4 text-sm font-semibold text-text hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
           >
             Limpar
           </button>
-        </div>
-        <div className="mt-4">
-          <NumberGrid
-            universe={universe}
-            selectedNumbers={selected}
-            drawnNumbers={selected.length >= pick.min ? draw.numbers : undefined}
-            onToggleNumber={alternar}
-            disabled={disabled}
-          />
-        </div>
-        <div className="mt-4 flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={() => setSelected((atual) => completarSelecao(atual, pick.min, universe))}
-            disabled={disabled}
-            className="inline-flex min-h-11 items-center rounded-lg border border-border bg-surface px-4 text-sm font-semibold text-text hover:bg-surface-muted"
+            disabled={limitReached}
+            className="inline-flex min-h-11 items-center justify-center rounded-xl border-[1.5px] border-border bg-surface px-4 text-sm font-semibold text-text hover:border-accent disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-2"
           >
             Completar jogo
           </button>
-          <button
-            type="button"
-            onClick={validarAgora}
-            disabled={disabled}
-            className="inline-flex min-h-11 items-center rounded-lg border border-border bg-surface px-4 text-sm font-semibold text-text hover:bg-surface-muted"
-          >
-            Validar aposta
-          </button>
         </div>
-        <p aria-live="polite" className="mt-3 text-sm text-danger">
-          {erroValidacao}
+      </VolanteCard>
+
+      {/* PAINEL "Seu jogo" (protótipo .panel). */}
+      <aside
+        aria-label="Seu jogo"
+        aria-live="polite"
+        aria-atomic="true"
+        className={`volante-theme theme-mega-sena h-fit rounded-2xl border border-border bg-surface p-4 lg:sticky lg:top-4`}
+      >
+        <h2 className="text-xl font-extrabold tracking-tight">Seu jogo</h2>
+        <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Dezenas marcadas">
+          {selected.length > 0 ? (
+            selected.map((n) => (
+              <span
+                key={n}
+                className="grid h-9 w-9 place-items-center rounded-full bg-accent text-sm font-bold tabular-nums text-accent-ink"
+              >
+                {String(n).padStart(2, '0')}
+              </span>
+            ))
+          ) : (
+            <p className="text-sm text-text-muted">
+              Toque nas dezenas do volante para montar o jogo.
+            </p>
+          )}
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="rounded-xl bg-surface-muted p-2.5">
+            <small className="block text-xs text-text-muted">Dezenas marcadas</small>
+            <b className="text-xl font-extrabold tabular-nums">{selected.length}</b>
+          </div>
+          <div className="rounded-xl bg-surface-muted p-2.5">
+            <small className="block text-xs text-text-muted">Valor da aposta</small>
+            <b className="text-xl font-extrabold tabular-nums">
+              {pronto ? formatBRLFromCents(preco) : '—'}
+            </b>
+          </div>
+        </div>{' '}
+        <p
+          className={[
+            'mt-3 rounded-xl p-2.5 text-sm',
+            status.ok ? 'bg-success/10 text-success' : 'border border-border text-text-muted',
+          ].join(' ')}
+        >
+          {status.texto}
         </p>
-      </Card>
+        <button
+          type="button"
+          disabled={!pronto}
+          onClick={() => {
+            document.getElementById('resultado-conferencia')?.scrollIntoView({ block: 'start' });
+          }}
+          title={pronto ? undefined : 'Marque as dezenas para habilitar a conferência.'}
+          className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-action px-4 text-sm font-semibold text-on-action hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Conferir com o resultado
+        </button>
+        {invalido && (
+          <p className="mt-2 text-xs text-danger" role="status">
+            {mensagemErro}
+          </p>
+        )}
+        <p className="mt-3 text-[11px] leading-snug text-text-muted">
+          Preço conforme a tabela da CAIXA verificada em {rules?.price.validFrom ?? '—'} (
+          {formatInt(jogos)} {jogos === 1 ? 'jogo' : 'jogos'} ×{' '}
+          {formatBRLFromCents(rules?.price.value ?? 0)}). Os valores podem mudar;{' '}
+          <strong>vale o preço cobrado pela CAIXA</strong>. A conferência acontece 100% no
+          navegador: a aposta não é enviada, gravada ou rastreada — some ao recarregar a página.
+        </p>
+      </aside>
 
-      <BetCounter currentCount={selected.length} minAllowed={pick.min} maxAllowed={pick.max} />
-
-      {outcome && <CheckerResult outcome={outcome} draw={draw} />}
-
-      <p className="text-xs text-text-muted">
-        Privacidade: esta conferência acontece 100% no seu navegador. A aposta não é enviada,
-        gravada ou rastreada — some ao recarregar a página.
-      </p>
+      {outcome && (
+        <div id="resultado-conferencia" className="lg:col-span-2">
+          <CheckerResult outcome={outcome} draw={draw} />
+        </div>
+      )}
     </div>
   );
 }

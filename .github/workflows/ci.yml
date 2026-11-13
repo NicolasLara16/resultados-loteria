@@ -20,11 +20,12 @@ jobs:
     env:
       NEXT_TELEMETRY_DISABLED: 1
     steps:
-      # TODO(B6): fixar actions por SHA de commit (não consultado: acesso ao GitHub fora do escopo do C0 etapa 1).
-      - uses: actions/checkout@v4
+      # B6 / docs/13 BAIXO-1: actions fixadas por SHA de commit (verificado via API do GitHub em
+      # 12/11/2026: a tag móvel v4 apontava para estes commits). Atualizar só com SHA verificado.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
           cache: npm

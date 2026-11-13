@@ -1,0 +1,469 @@
+/**
+ * `DrawStore` — ESCRITA do snapshot (docs/09 §4.4, D23): lock de um escritor
+ * por modalidade, gravação atômica (tmp + fsync + rename), manifesto sha256
+ * e regras de idempotência do merge. SÓ a CLI usa; leitura é do read.ts.
+ *
+ * Sem `server-only` e sem `@/` (alcançado pela CLI, docs/09 §2.1).
+ */
+
+import { createHash } from 'node:crypto';
+import {
+  closeSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { hostname } from 'node:os';
+import { join } from 'node:path';
+
+import type { Draw, LotteryId } from '../../lotteries/core/types';
+import { DrawSnapshotSchema, toDomainDraw } from '../../lotteries/megasena/schema';
+import { SnapshotManifestSchema } from './read';
+import type { SnapshotManifest } from '../types';
+
+export interface ExistingSnapshot {
+  draws: Draw[];
+  meta: SnapshotManifest | null;
+}
+
+/** Snapshot existente corrompido — gravar por cima NÃO é permitido (código 4). */
+export class SnapshotCorruptError extends Error {}
+
+/** Lock ocupado (CLI sai com código 5). */
+export class LockBusyError extends Error {}
+
+/** Lock perdido durante a execução (docs/13 ALTO-2). */
+export class LockLostError extends Error {}
+
+/**
+ * Lê o snapshot existente (docs/13, ALTO-1: falha fechada):
+ *
+ * - snapshot VAZIO só quando AMBOS os arquivos (draws.json e meta.json) dão
+ *   ENOENT (caso feliz: backfill/latest criam do zero);
+ * - JSON malformado, manifesto incompleto/inválido, apenas UM dos arquivos
+ *   presente, EACCES/EIO ou qualquer outro erro → `SnapshotCorruptError`
+ *   (impeditivo): `persist` NÃO roda e nada é gravado por cima.
+ *
+ * Também valida o manifesto por schema aqui e na escrita/merge.
+ */
+export function readExisting(dataDir: string, lottery: LotteryId): ExistingSnapshot {
+  const dir = join(dataDir, lottery);
+  const drawsPath = join(dir, 'draws.json');
+  const metaPath = join(dir, 'meta.json');
+
+  let drawsRaw: string | null = null;
+  let metaRaw: string | null = null;
+  try {
+    drawsRaw = readFileSync(drawsPath, 'utf8');
+  } catch (err) {
+    if ((err as { code?: string }).code !== 'ENOENT') {
+      throw new SnapshotCorruptError(
+        `draws.json ilegível em ${lottery}: ${String((err as Error).message).slice(0, 160)}`,
+      );
+    }
+  }
+  try {
+    metaRaw = readFileSync(metaPath, 'utf8');
+  } catch (err) {
+    if ((err as { code?: string }).code !== 'ENOENT') {
+      throw new SnapshotCorruptError(
+        `meta.json ilegível em ${lottery}: ${String((err as Error).message).slice(0, 160)}`,
+      );
+    }
+  }
+
+  if (drawsRaw === null && metaRaw === null) {
+    return { draws: [], meta: null }; // ambos ausentes: vazio (caso feliz)
+  }
+  if (drawsRaw === null || metaRaw === null) {
+    throw new SnapshotCorruptError(
+      `snapshot incompleto em ${lottery}: ${drawsRaw === null ? 'falta draws.json' : 'falta meta.json'} (falha fechada)`,
+    );
+  }
+
+  let parsedSnapshot;
+  try {
+    parsedSnapshot = DrawSnapshotSchema.safeParse(JSON.parse(drawsRaw));
+  } catch (err) {
+    throw new SnapshotCorruptError(
+      `draws.json malformado em ${lottery}: ${String(err).slice(0, 160)}`,
+    );
+  }
+  if (!parsedSnapshot.success) {
+    throw new SnapshotCorruptError(`draws.json rejeitado pelo schema em ${lottery}`);
+  }
+
+  let metaRawParsed: unknown;
+  try {
+    metaRawParsed = JSON.parse(metaRaw);
+  } catch (err) {
+    throw new SnapshotCorruptError(
+      `meta.json malformado em ${lottery}: ${String(err).slice(0, 160)}`,
+    );
+  }
+  const parsedMeta = SnapshotManifestSchema.safeParse(metaRawParsed);
+  if (!parsedMeta.success || parsedMeta.data.lottery !== lottery) {
+    throw new SnapshotCorruptError(`manifesto inválido em ${lottery} (schema)`);
+  }
+  const meta = parsedMeta.data as SnapshotManifest;
+
+  if (meta.sha256 !== sha256Hex(drawsRaw)) {
+    throw new SnapshotCorruptError(`snapshot corrompido em ${lottery} (sha256 divergente)`);
+  }
+
+  const draws = parsedSnapshot.data.draws.map(toDomainDraw);
+  if (meta.generator.cli !== '1') {
+    throw new SnapshotCorruptError(`manifesto sem generator.cli '1' em ${lottery}`);
+  }
+  if (draws.length > 0) {
+    const first = draws[0];
+    const last = draws[draws.length - 1];
+    if (
+      meta.firstContest !== first?.contest ||
+      meta.lastContest !== last?.contest ||
+      meta.count !== draws.length ||
+      meta.count !== last!.contest - first!.contest + 1
+    ) {
+      throw new SnapshotCorruptError(`manifesto incoerente com draws em ${lottery}`);
+    }
+  } else if (meta.count !== 0) {
+    throw new SnapshotCorruptError(`manifesto incoerente com draws vazio em ${lottery}`);
+  }
+  return { draws, meta };
+}
+
+export interface MergeOutcome {
+  draws: Draw[];
+  added: number;
+  updated: number;
+  /** `true` se um concurso oficial completo já gravado DIFERE do oficial novo (código 3). */
+  officialChanged: boolean;
+  /** Contests em que o oficial novo divergiu do gravado. */
+  changedContests: number[];
+}
+
+/**
+ * Regras de idempotência (docs/09 §4.4, passo 3):
+ * - concurso idêntico: nada muda;
+ * - `parcial → completo` ou `fallback → oficial`: substitui;
+ * - `completo`/oficial já gravado que DIFERE de um oficial novo: NÃO substitui
+ *   (sinaliza `officialChanged`; a CLI registra `ingest.official_changed` e
+ *   sai com código 3).
+ */
+export function mergeDraws(existing: readonly Draw[], incoming: readonly Draw[]): MergeOutcome {
+  const byContest = new Map<number, Draw>();
+  for (const draw of existing) {
+    byContest.set(draw.contest, draw);
+  }
+  let added = 0;
+  let updated = 0;
+  let officialChanged = false;
+  const changedContests: number[] = [];
+  for (const incomingDraw of incoming) {
+    const current = byContest.get(incomingDraw.contest);
+    if (!current) {
+      byContest.set(incomingDraw.contest, incomingDraw);
+      added += 1;
+      continue;
+    }
+    if (isSameDraw(current, incomingDraw)) {
+      // Idêntico: nada muda no CONTEÚDO — mas a reconciliação oficializa a
+      // origem quando o gravado era espelho não verificado (docs/09 §4.2).
+      if (!current.source.verifiedOfficial && incomingDraw.source.verifiedOfficial) {
+        byContest.set(incomingDraw.contest, incomingDraw);
+        updated += 1;
+      }
+      continue;
+    }
+    const incomingOfficial = incomingDraw.source.kind !== 'fallback-comunitario';
+    const currentOfficial = current.source.kind !== 'fallback-comunitario';
+    if (current.status === 'completo' && currentOfficial && incomingOfficial) {
+      officialChanged = true;
+      changedContests.push(incomingDraw.contest);
+      continue; // não substitui; prevalece o gravado + alerta
+    }
+    if (current.status === 'parcial' && incomingDraw.status === 'completo') {
+      byContest.set(incomingDraw.contest, incomingDraw);
+      updated += 1;
+      continue;
+    }
+    if (currentOfficial && !incomingOfficial) {
+      continue; // o oficial gravado prevalece sobre o espelho
+    }
+    // fallback → oficial (mesmo contest) ou oficial sobre parcial: substitui
+    byContest.set(incomingDraw.contest, incomingDraw);
+    updated += 1;
+  }
+  const draws = [...byContest.values()].sort((a, b) => a.contest - b.contest);
+  return { draws, added, updated, officialChanged, changedContests };
+}
+
+/** Igualdade campo a campo, ignorando a rastreabilidade de origem (P12). */
+function isSameDraw(a: Draw, b: Draw): boolean {
+  const copyA: Draw = { ...a };
+  const copyB: Draw = { ...b };
+  delete (copyA as Partial<Draw>).source;
+  delete (copyB as Partial<Draw>).source;
+  return JSON.stringify(copyA) === JSON.stringify(copyB);
+}
+
+export interface WriteMetaInput {
+  lastFetchedAt: string;
+  checkedAt: string;
+  partialContests: number[];
+  unverifiedContests: number[];
+  command: string;
+  /**
+   * Gerador do snapshot: '1' = CLI real (invariante SEM lacunas, docs/09
+   * §1.3); 'fixture' = repositório de fixtures (histórico amostral, pode ter
+   * lacunas — nunca é publicado como contínuo).
+   */
+  generator?: string;
+}
+
+/**
+ * fsync do arquivo/diretório (docs/13, MEDIO-3): em Linux/outros sistemas o
+ * erro é PROPAGADO (durabilidade exigida na VPS). Apenas em `win32` o erro é
+ * absorvido — e SOMENTE para os códigos conhecidos de fsync de diretório
+ * (EPERM/EISDIR/EINVAL); outros erros também propagam no Windows.
+ */
+function tryFsync(path: string, mode: 'r' | 'r+'): void {
+  try {
+    const fd = openSync(path, mode);
+    fsyncSync(fd);
+    closeSync(fd);
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    const knownWindowsDirFsync = code === 'EPERM' || code === 'EISDIR' || code === 'EINVAL';
+    if (process.platform === 'win32' && knownWindowsDirFsync) {
+      return; // best-effort APENAS no Windows (dev local) e só nesses códigos
+    }
+    throw err;
+  }
+}
+
+/**
+ * Gravação atômica do snapshot (docs/09 §4.4, passos 4–6):
+ * `draws.json.tmp-<pid>` + fsync + rename, depois `meta.json` com o sha256 do
+ * ARQUIVO GRAVADO, fsync do diretório e permissões 0750/0640.
+ * Invariante (D23): snapshot da CLI ('1') SEM lacunas (count = last−first+1).
+ */
+export function writeSnapshot(
+  dataDir: string,
+  lottery: LotteryId,
+  draws: readonly Draw[],
+  metaInput: WriteMetaInput,
+): SnapshotManifest {
+  if (draws.length === 0) {
+    throw new Error('writeSnapshot: recusado gravar snapshot vazio');
+  }
+  const generator = metaInput.generator ?? '1';
+  // Falha fechada: rejeita lacuna em snapshot real (docs/09 §1.3).
+  const ordered = [...draws].sort((a, b) => a.contest - b.contest);
+  const first = ordered[0] as Draw;
+  const last = ordered[ordered.length - 1] as Draw;
+  if (generator === '1' && ordered.length !== last.contest - first.contest + 1) {
+    throw new SnapshotCorruptError(
+      `recusado gravar snapshot com lacunas em ${lottery} (${first.contest}..${last.contest}, ${ordered.length} concursos)`,
+    );
+  }
+
+  const dir = join(dataDir, lottery);
+  mkdirSync(dir, { recursive: true });
+  try {
+    writeFileSync(join(dir, 'perms.marker'), '', { mode: 0o750 });
+    rmSync(join(dir, 'perms.marker'), { force: true });
+  } catch {
+    // Windows/chmod: melhor esforço (0750/0640 são exigidos no Linux da VPS).
+  }
+
+  const body = JSON.stringify({ schemaVersion: 1, lottery, draws: ordered });
+  const tmpDraws = join(dir, `draws.json.tmp-${process.pid}`);
+  writeFileSync(tmpDraws, body, { encoding: 'utf8', mode: 0o640 });
+  tryFsync(tmpDraws, 'r+');
+  renameSync(tmpDraws, join(dir, 'draws.json'));
+
+  const meta: SnapshotManifest = {
+    schemaVersion: 1,
+    lottery,
+    sha256: sha256Hex(body),
+    count: ordered.length,
+    firstContest: first.contest,
+    lastContest: last.contest,
+    lastFetchedAt: metaInput.lastFetchedAt,
+    checkedAt: metaInput.checkedAt,
+    partialContests: metaInput.partialContests,
+    unverifiedContests: metaInput.unverifiedContests,
+    generator: { cli: generator, schema: 1 },
+  };
+  // ALTO-1: o manifesto também é validado por schema NA ESCRITA (fail-closed).
+  const metaValidated = SnapshotManifestSchema.safeParse(meta);
+  if (!metaValidated.success) {
+    throw new SnapshotCorruptError(`manifesto recusado pelo schema em ${lottery} (falha fechada)`);
+  }
+  const tmpMeta = join(dir, `meta.json.tmp-${process.pid}`);
+  writeFileSync(tmpMeta, JSON.stringify(meta), { encoding: 'utf8', mode: 0o640 });
+  tryFsync(tmpMeta, 'r+');
+  renameSync(tmpMeta, join(dir, 'meta.json'));
+
+  tryFsync(dir, 'r'); // fsync do diretório (Linux da VPS)
+  return meta;
+}
+
+/**
+ * Conteúdo do lease do lock (docs/13, ALTO-2): token de posse aleatório +
+ * pid + hostname + timestamps. Criado com flag `wx` (O_EXCL).
+ */
+export interface LockLease {
+  token: string;
+  pid: number;
+  hostname: string;
+  startedAt: string;
+  renewedAt: string;
+  command: string;
+}
+
+const LOCK_LEASE_MS = 15 * 60_000; // lease válido entre renovações
+const HEARTBEAT_DEFAULT_MS = 60_000;
+
+/** Dono do processo está vivo? (mesmo host) `process.kill(pid, 0)`. */
+export function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as { code?: string }).code !== 'ESRCH';
+  }
+}
+
+function readLease(lockPath: string): LockLease | null {
+  try {
+    const parsed = JSON.parse(readFileSync(lockPath, 'utf8')) as Partial<LockLease>;
+    if (
+      typeof parsed.token !== 'string' ||
+      typeof parsed.pid !== 'number' ||
+      typeof parsed.hostname !== 'string' ||
+      typeof parsed.renewedAt !== 'string'
+    ) {
+      return null; // conteúdo ininteligível → não é um lease reconhecível
+    }
+    return parsed as LockLease;
+  } catch {
+    return null;
+  }
+}
+
+function writeLease(lockPath: string, command: string, token: string): void {
+  const lease: LockLease = {
+    token,
+    pid: process.pid,
+    hostname: hostname(),
+    startedAt: new Date().toISOString(),
+    renewedAt: new Date().toISOString(),
+    command,
+  };
+  const fd = openSync(lockPath, 'wx'); // O_EXCL
+  writeFileSync(fd, JSON.stringify(lease), 'utf8');
+  closeSync(fd);
+}
+
+function renewLease(lockPath: string, token: string): void {
+  const lease = readLease(lockPath);
+  if (lease === null || lease.token !== token) {
+    return; // lock perdido: NÃO sobrescreve o alheio
+  }
+  lease.renewedAt = new Date().toISOString();
+  writeFileSync(lockPath, JSON.stringify(lease), 'utf8');
+}
+
+/**
+ * O token no arquivo ainda é o nosso? (redução da seção crítica: o backfill
+ * confere antes de cada persist — docs/13, ALTO-2.)
+ */
+export function lockIsOurs(dataDir: string, lottery: LotteryId, token: string): boolean {
+  const lease = readLease(join(dataDir, lottery, '.lock'));
+  return lease !== null && lease.token === token;
+}
+
+/**
+ * Executa `fn` sob o lock da modalidade (docs/09 §4.4, passo 1; docs/13
+ * ALTO-2): lease com TOKEN de posse (`randomUUID` + pid + hostname +
+ * startedAt/renewedAt), criado com flag `wx`. Nunca toma lock só pela idade:
+ * recupera apenas se o lease expirou (sem renovação) E o dono estiver
+ * COMPROVADAMENTE morto (mesmo host e `process.kill(pid,0)` → ESRCH); host
+ * diferente ou dúvida → recusa pedindo intervenção manual. Renova
+ * periodicamente (heartbeat) e no `finally` libera SOMENTE se o token do
+ * arquivo ainda for o nosso.
+ */
+export async function withLock<T>(
+  dataDir: string,
+  lottery: LotteryId,
+  command: string,
+  fn: (token: string) => Promise<T>,
+  opts: { heartbeatMs?: number; isProcessAlive?: (pid: number) => boolean } = {},
+): Promise<T> {
+  const lockPath = join(dataDir, lottery, '.lock');
+  mkdirSync(join(dataDir, lottery), { recursive: true });
+  const alive = opts.isProcessAlive ?? isProcessAlive;
+  const token = randomUUID();
+  acquire();
+  const heartbeatMs = opts.heartbeatMs ?? HEARTBEAT_DEFAULT_MS;
+  const heartbeat = setInterval(() => renewLease(lockPath, token), heartbeatMs);
+  try {
+    return await fn(token);
+  } finally {
+    clearInterval(heartbeat);
+    release();
+  }
+
+  function acquire(): void {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        writeLease(lockPath, command, token);
+        return;
+      } catch (err) {
+        const code = (err as { code?: string }).code;
+        if (code !== 'EEXIST') {
+          throw err;
+        }
+        const lease = readLease(lockPath);
+        if (lease === null) {
+          throw new LockBusyError(
+            `lock de ${lottery} com conteúdo irreconhecível — intervenção manual necessária (código 5)`,
+          );
+        }
+        if (lease.hostname !== hostname()) {
+          throw new LockBusyError(
+            `lock de ${lottery} pertence a outro host (${lease.hostname}) — intervenção manual necessária (código 5)`,
+          );
+        }
+        const expired = Date.now() - Date.parse(lease.renewedAt) > LOCK_LEASE_MS;
+        if (!expired || alive(lease.pid)) {
+          throw new LockBusyError(`lock de ${lottery} ocupado (código 5)`);
+        }
+        // Lease expirado E dono comprovadamente morto no MESMO host: tomar.
+        rmSync(lockPath, { force: true });
+        continue;
+      }
+    }
+    throw new LockBusyError(`lock de ${lottery} ocupado (código 5)`);
+  }
+
+  function release(): void {
+    const lease = readLease(lockPath);
+    if (lease !== null && lease.token === token) {
+      rmSync(lockPath, { force: true }); // só o NOSSO lock é removido
+    }
+    // token diferente (roubado/substituído): o lock alheio NÃO é apagado.
+  }
+}
+
+/** sha256 hex de um texto (UTF-8) — mesmo algoritmo do read.ts. */
+export function sha256Hex(text: string): string {
+  return createHash('sha256').update(text, 'utf8').digest('hex');
+}

@@ -1,0 +1,39 @@
+import type { ReactNode } from 'react';
+
+/**
+ * Slip de papel do volante (protótipo .slip + docs/11 §2.1 + parecer B4):
+ * fundo pergaminho, borda 2px NA COR da modalidade (tokens via .theme-<slug>,
+ * CSP-safe — nada de style inline), picote tracejado interno, título na cor.
+ * Server-safe.
+ */
+export function VolanteCard({
+  name,
+  resumo,
+  themeToken,
+  children,
+}: {
+  name: string;
+  resumo: string;
+  /** Sufixo do token de cor no tokens.css (ex.: 'mega-sena'). */
+  themeToken: string;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={`volante-theme theme-${themeToken} relative rounded-2xl border-2 border-accent bg-paper p-3.5 sm:p-4`}
+    >
+      {/* Picote (borda interna tracejada, protótipo .slip::before). */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-1.5 rounded-xl border border-dashed border-paper-line"
+      />
+      <div className="relative px-1 pt-1">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-xl font-extrabold tracking-tight text-accent sm:text-2xl">{name}</h3>
+          <small className="text-xs text-text-muted">{resumo}</small>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}

@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useRef, useState } from 'react';
 
-import { vizinhoGrade } from './selecao';
+import { vizinhoGrade } from '@/components/confere/selecao';
+import { VolanteCell } from '@/components/volante/VolanteCell';
 
 export interface NumberGridProps {
   /** Total de dezenas do volante (60 para Mega-Sena — docs/10 §3.2). */
@@ -16,17 +17,17 @@ export interface NumberGridProps {
   /** Alterna uma dezena (callback do BetBoard). */
   onToggleNumber: (n: number) => void;
   disabled?: boolean;
+  /** Limite atingido: não marcadas ficam aria-disabled (parecer B6). */
+  limitReached?: boolean;
+  /** Colunas da grade (docs/11 §7: 10 colunas mesmo no mobile). */
+  cols?: number;
 }
 
-const COLUNAS_MOBILE = 6; // 320px: 6 colunas × 10 linhas (docs/02 §3.2)
-const COLUNAS_DESKTOP = 10; // >= 480px: 10 colunas × 6 linhas
-
 /**
- * Volante interativo de dezenas (docs/10 §3.2/§5.1). 'use client'.
- * - botões com role="checkbox" e aria-checked (padrão do docs/10 §5.1);
- * - alvos de toque ≥ 44px (WCAG 2.5.8);
- * - teclado: setas movem o foco (roving tabindex), Home/End nas bordas;
- * - acertos recebem o estilo `hit` da Ball (docs/10 §3.6).
+ * Volante de dezenas da Fase C (docs/10 §3.2/§5.1) com o VISUAL do volante
+ * realista (protótipo .board/.cell + docs/11 §7): células aspect-square,
+ * roving tabindex (§8.1), setas com salto de ±colunas, acertos com o estilo
+ * hit (docs/10 §3.6) e limite por aria-disabled + aria-live (B6).
  */
 export function NumberGrid({
   totalNumbers = 60,
@@ -35,20 +36,11 @@ export function NumberGrid({
   drawnNumbers,
   onToggleNumber,
   disabled = false,
+  limitReached = false,
+  cols = 10,
 }: NumberGridProps) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const colunasRef = useRef(COLUNAS_MOBILE);
-
-  // Colunas visuais por breakpoint (docs/02 §3.2) para as setas do teclado.
-  useEffect(() => {
-    const mq = window.matchMedia('(min-width: 480px)');
-    const atualizar = () => {
-      colunasRef.current = mq.matches ? COLUNAS_DESKTOP : COLUNAS_MOBILE;
-    };
-    atualizar();
-    mq.addEventListener('change', atualizar);
-    return () => mq.removeEventListener('change', atualizar);
-  }, []);
+  const [aviso, setAviso] = useState<string | null>(null);
 
   function handleKeyDown(event: React.KeyboardEvent, indice: number) {
     if (
@@ -60,9 +52,18 @@ export function NumberGrid({
       event.key === 'End'
     ) {
       event.preventDefault();
-      const destino = vizinhoGrade(indice, event.key, colunasRef.current, totalNumbers);
+      const destino = vizinhoGrade(indice, event.key, cols, totalNumbers);
       refs.current[destino]?.focus();
     }
+  }
+
+  function alternar(n: number) {
+    setAviso(null);
+    if (limitReached && !selectedNumbers.includes(n)) {
+      setAviso(`Limite máximo de dezenas atingido. Consulte o painel do seu jogo.`);
+      return;
+    }
+    onToggleNumber(n);
   }
 
   const dezenas = Array.from({ length: totalNumbers }, (_, i) => universe.min + i);
@@ -70,41 +71,28 @@ export function NumberGrid({
   return (
     <div
       role="group"
-      aria-label={`Volante de dezenas da modalidade de ${universe.min} a ${universe.max}`}
-      className={`grid grid-cols-6 gap-2 sm:grid-cols-10 ${disabled ? 'opacity-60' : ''}`}
+      aria-label={`Volante de dezenas de ${universe.min} a ${universe.max}`}
+      className={`volante-theme theme-mega-sena volante-grid-${cols} group grid gap-1.5 ${disabled ? 'opacity-60' : ''}`}
     >
-      {dezenas.map((n, i) => {
-        const marcada = selectedNumbers.includes(n);
-        const acertou = drawnNumbers?.includes(n) ?? false;
-        return (
-          <button
-            key={n}
-            ref={(el) => {
-              refs.current[i] = el;
-            }}
-            type="button"
-            role="checkbox"
-            aria-checked={marcada}
-            aria-label={`Dezena ${n}${marcada ? ', marcada' : ''}`}
-            disabled={disabled}
-            tabIndex={i === 0 ? 0 : -1}
-            onClick={() => onToggleNumber(n)}
-            onKeyDown={(e) => handleKeyDown(e, i)}
-            className={[
-              // alvo 44px + gap 8px (WCAG 2.5.8, docs/02 §5.1)
-              'inline-flex h-11 w-11 items-center justify-center rounded-full text-sm font-bold tabular-nums',
-              'border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
-              acertou
-                ? 'border-transparent bg-success text-on-success ring-2 ring-success'
-                : marcada
-                  ? 'border-transparent bg-action text-on-action shadow-sm'
-                  : 'border-border bg-surface text-text hover:bg-surface-muted',
-            ].join(' ')}
-          >
-            {String(n).padStart(2, '0')}
-          </button>
-        );
-      })}
+      {dezenas.map((n, i) => (
+        <VolanteCell
+          key={n}
+          number={n}
+          marked={selectedNumbers.includes(n)}
+          hit={drawnNumbers?.includes(n) ?? false}
+          disabled={disabled}
+          limitReached={limitReached}
+          onToggle={alternar}
+          tabIndex={i === 0 ? 0 : -1}
+          onKeyDown={(e) => handleKeyDown(e, i)}
+          registerRef={(el) => {
+            refs.current[i] = el;
+          }}
+        />
+      ))}
+      <p aria-live="polite" className="sr-only">
+        {aviso}
+      </p>
     </div>
   );
 }

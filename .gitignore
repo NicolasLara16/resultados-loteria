@@ -17,7 +17,8 @@ test-results/
 tests/e2e/gen-snapshot.txt
 
 # dados (volume em produção, D16) e segredos
-data/
+# Ancorado na raiz (docs/14 §1): `data/` sem barra ignorava também src/data/ (camada de dados).
+/data/
 .env
 .env.*
 !.env.example

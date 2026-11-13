@@ -30,7 +30,14 @@ describe('buildE2eSnapshot (B1)', () => {
     expect(result.firstContest).toBe(3080);
     expect(result.lastContest).toBe(3084);
 
-    const service = createDrawService(createDrawRepository(dir));
+    const service = createDrawService(createDrawRepository(dir), {
+      // Relógio injetado (injeção mínima no service, docs/09 §7): fixado
+      // dentro do dia de nextDrawDate do 3084 (2026-11-12), antes das 23:59
+      // BRT — getLatest/listRange(1) ficam DETERMINISTICAMENTE ok, sem
+      // alterar a regra de staleness de produção. O E2E real (sem relógio
+      // injetado) aceita ok|stale — ver tests/support/build-e2e-snapshot.ts.
+      now: () => new Date('2026-11-12T22:00:00-03:00'),
+    });
     // Concurso passado: sempre ok (determinístico).
     for (const contest of [3080, 3081, 3082, 3083, 3084]) {
       const state = await service.getByNumber('megasena', contest);
@@ -39,10 +46,10 @@ describe('buildE2eSnapshot (B1)', () => {
     // Fora da faixa: not-found (determinístico).
     expect((await service.getByNumber('megasena', 3085)).state).toBe('not-found');
     expect((await service.getByNumber('megasena', 3079)).state).toBe('not-found');
-    // getLatest: dado real datado — aceita ok OU stale (ver comentário do helper).
+    // getLatest: com o relógio fixo no dia de nextDrawDate, ok determinístico.
     const latest = await service.getLatest('megasena');
-    expect(['ok', 'stale']).toContain(latest.state);
-    if (latest.state === 'ok' || latest.state === 'stale') {
+    expect(latest.state).toBe('ok');
+    if (latest.state === 'ok') {
       expect(latest.data.contest).toBe(3084);
       expect(latest.data.numbers).toEqual([6, 14, 22, 30, 31, 37]);
     }

@@ -31,15 +31,17 @@
   /* Foco visível (docs/02 §5.1: anel contrastante) */
   --semantic-focus: #10b981; /* Emerald 500 */
 
-  /* Identidade por modalidade (docs/02 §4.2) — claro */
-  --semantic-lottery-mega-sena: #059669; /* Emerald 600 — 4.6:1 com branco */
-  --semantic-lottery-lotofacil: #9333ea; /* Purple 600 — 5.1:1 */
-  --semantic-lottery-quina: #1d4ed8; /* Blue 700 — 6.2:1 */
-  --semantic-lottery-lotomania: #c2410c; /* Orange 700 — 4.9:1 */
-  --semantic-lottery-dupla-sena: #be123c; /* Rose 700 — 5.4:1 */
-  --semantic-lottery-timemania: #b45309; /* Amber 700 — 4.7:1 */
-  --semantic-lottery-dia-de-sorte: #4d7c0f; /* Lime 700 — 4.6:1 */
-  --semantic-lottery-mais-milionaria: #854d0e; /* Yellow 800 — 5.8:1 */
+  /* Identidade por modalidade — paleta do docs/11 §2.2 (contrastes medidos
+   * pelo adm-eng no parecer; Lotomania #d9660b falhava AA com branco (3,59:1)
+   * e usa #c2410c ≥ 4,5:1; ver teste unitário de contraste). */
+  --semantic-lottery-mega-sena: #14804a; /* Verde Esmeralda — 4,98:1 com branco */
+  --semantic-lottery-lotofacil: #8e2fa0; /* Púrpura Vibrante — 6,85:1 */
+  --semantic-lottery-quina: #2b4fb8; /* Azul Real — 7,21:1 */
+  --semantic-lottery-lotomania: #c2410c; /* Laranja AA-safe — 5,18:1 */
+  --semantic-lottery-dupla-sena: #b3202f; /* Vermelho Carmim — 6,64:1 */
+  --semantic-lottery-timemania: #4d7c0f; /* Verde Limão — 4,99:1 */
+  --semantic-lottery-dia-de-sorte: #854d0e; /* Ouro Escuro — 6,85:1 */
+  --semantic-lottery-mais-milionaria: #1e3a6e; /* Azul Petróleo — 11,14:1 */
 
   /* Texto sobre cores de modalidade (bolas/badges) */
   --semantic-on-lottery: #ffffff;
@@ -65,15 +67,16 @@
 
     --semantic-focus: #34d399; /* Emerald 400 */
 
-    /* Identidade por modalidade — variantes escuras do docs/02 §4.2 */
+    /* Identidade por modalidade — paleta do docs/11 §2.2 (contrastes medidos
+     * pelo adm-eng no parecer; ver teste unitário de contraste). */
     --semantic-lottery-mega-sena: #10b981; /* Emerald 500 */
-    --semantic-lottery-lotofacil: #a855f7; /* Purple 500 */
-    --semantic-lottery-quina: #3b82f6; /* Blue 500 */
-    --semantic-lottery-lotomania: #ea580c; /* Orange 600 */
-    --semantic-lottery-dupla-sena: #f43f5e; /* Rose 500 */
-    --semantic-lottery-timemania: #f59e0b; /* Amber 500 */
-    --semantic-lottery-dia-de-sorte: #84cc16; /* Lime 500 */
-    --semantic-lottery-mais-milionaria: #eab308; /* Yellow 500 */
+    --semantic-lottery-lotofacil: #c084fc; /* Purple 400 */
+    --semantic-lottery-quina: #60a5fa; /* Blue 400 */
+    --semantic-lottery-lotomania: #fb923c; /* Orange 400 */
+    --semantic-lottery-dupla-sena: #f87171; /* Red 400 */
+    --semantic-lottery-timemania: #a3e635; /* Lime 400 */
+    --semantic-lottery-dia-de-sorte: #facc15; /* Yellow 400 */
+    --semantic-lottery-mais-milionaria: #38bdf8; /* Sky 400 */
 
     --semantic-on-lottery: #0f172a; /* Slate 900 — contraste sobre as variantes escuras */
   }
@@ -113,6 +116,18 @@
 
   --color-on-lottery: var(--semantic-on-lottery);
 
+  /* Volante realista (docs/11 §2.1/§2.3 + parecer): accent por escopo
+   * (.theme-<slug> define --accent; utilities abaixo resolvem dinamicamente
+   * e são CSP-safe — sem style inline). */
+  --color-accent: var(--accent, var(--semantic-action));
+  --color-accent-ink: var(--accent-ink, var(--color-on-lottery));
+  --color-accent-soft: var(--accent-soft, transparent);
+
+  /* Papel com picote; os valores por tema são redefinidos no escopo do
+   * .volante-theme. */
+  --color-paper: #fffdf7;
+  --color-paper-line: #e7dfc9;
+
   /* Tipografia (docs/02 §4.3): Inter via next/font (variável --font-inter no
      (informativo)); fallback em sistema se a fonte não estiver carregada. */
   --font-sans:
@@ -129,4 +144,67 @@
  */
 @theme {
   --touch-target: 2.75rem; /* 44px — WCAG 2.5.8 / docs/02 §5.1 */
+}
+
+/**
+ * Volante realista (docs/11 §2.1/§2.3): superfície de papel com picote e
+ * acento por MODALIDADE. O `--accent`/`--accent-ink` de cada cartão é injetado
+ * pelo componente (style com --accent-light/--accent-dark/--ink-light/
+ * --ink-dark) e este bloco escolhe o par conforme o tema — assim as cores
+ * por modalidade ficam no config puro (src/components/volante/config.ts) e
+ * trocam claro/escuro sem JS.
+ */
+@utility volante-theme {
+  --color-paper: #fffdf7;
+  --color-paper-line: #e7dfc9;
+  /* B4: o accent da modalidade vem dos tokens existentes (--color-lottery-<slug>),
+   * NUNCA de hex no config.ts nem style inline (CSP de (ferramentas) bloqueia
+   * style inline). O par tema é escolhido pelas classes .theme-<slug>. */
+  --accent: var(--semantic-action);
+  --accent-ink: var(--color-on-lottery);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+
+  @media (prefers-color-scheme: dark) {
+    --color-paper: #20262c;
+    --color-paper-line: #39424b;
+    --accent-soft: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+}
+
+/* CSP-safe: classes estáticas por modalidade (o config.ts fornece apenas o
+ * NOME do token; nada de style inline em (ferramentas)). */
+.theme-mega-sena {
+  --accent: var(--color-lottery-mega-sena);
+}
+.theme-lotofacil {
+  --accent: var(--color-lottery-lotofacil);
+}
+.theme-quina {
+  --accent: var(--color-lottery-quina);
+}
+.theme-lotomania {
+  --accent: var(--color-lottery-lotomania);
+}
+.theme-dupla-sena {
+  --accent: var(--color-lottery-dupla-sena);
+}
+.theme-timemania {
+  --accent: var(--color-lottery-timemania);
+}
+.theme-dia-de-sorte {
+  --accent: var(--color-lottery-dia-de-sorte);
+}
+.theme-mais-milionaria {
+  --accent: var(--color-lottery-mais-milionaria);
+}
+
+/* Grades do volante por modalidade (docs/11 §3.1): 5/7/10 colunas. */
+.volante-grid-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.volante-grid-7 {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.volante-grid-10 {
+  grid-template-columns: repeat(10, minmax(0, 1fr));
 }
