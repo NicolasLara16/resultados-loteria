@@ -462,3 +462,93 @@ describe('cobertura adicional de rejeições (adapt-common e megasena/adapter)',
     ).toThrow(ConsistencyError);
   });
 });
+
+describe('normalização dos opcionais do próximo concurso (ramos reais)', () => {
+  const f3084 = loadFixture('3084.caixa.json');
+  const src = () => caixaSource(f3084.meta.url, f3084.meta.fetchedAt, f3084.meta.sha256);
+
+  function mutate(
+    transform: (payload: Record<string, unknown>) => Record<string, unknown>,
+  ): unknown {
+    return transform(structuredClone(f3084.raw) as Record<string, unknown>);
+  }
+
+  it('dataProximoConcurso presente/vazia/nula/ausente → nextDrawDate ISO ou undefined', () => {
+    expect(adaptCaixaMegaSena(f3084.raw, src()).nextDrawDate).toBe('2026-11-12');
+    expect(
+      adaptCaixaMegaSena(
+        mutate((p) => ({ ...p, dataProximoConcurso: '' })),
+        src(),
+      ).nextDrawDate,
+    ).toBeUndefined();
+    expect(
+      adaptCaixaMegaSena(
+        mutate((p) => ({ ...p, dataProximoConcurso: null })),
+        src(),
+      ).nextDrawDate,
+    ).toBeUndefined();
+    const semData = mutate((p) => {
+      delete p.dataProximoConcurso;
+      return p;
+    });
+    expect(adaptCaixaMegaSena(semData, src()).nextDrawDate).toBeUndefined();
+  });
+
+  it('numeroConcursoProximo e valorEstimadoProximoConcurso nulos/ausentes', () => {
+    const nulos = adaptCaixaMegaSena(
+      mutate((p) => ({
+        ...p,
+        numeroConcursoProximo: null,
+        valorEstimadoProximoConcurso: null,
+      })),
+      src(),
+    );
+    expect(nulos.nextContest).toBeUndefined();
+    expect(nulos.nextEstimateCents).toBeUndefined();
+
+    const ausentes = mutate((p) => {
+      delete p.numeroConcursoProximo;
+      delete p.valorEstimadoProximoConcurso;
+      return p;
+    });
+    const semOpcionais = adaptCaixaMegaSena(ausentes, src());
+    expect(semOpcionais.nextContest).toBeUndefined();
+    expect(semOpcionais.nextEstimateCents).toBeUndefined();
+  });
+
+  it('acumulado divergente na 3080 (sena zerada): especial aceita true/false, normal rejeita false', () => {
+    const f3080 = loadFixture('3080.caixa.json');
+    const raw3080 = structuredClone(f3080.raw) as Record<string, unknown>;
+    const src3080 = () => caixaSource(f3080.meta.url, f3080.meta.fetchedAt);
+
+    expect(() => adaptCaixaMegaSena(raw3080, src3080())).not.toThrow();
+    expect(() => adaptCaixaMegaSena({ ...raw3080, acumulado: false }, src3080())).toThrow(
+      ConsistencyError,
+    );
+    expect(() =>
+      adaptCaixaMegaSena({ ...raw3080, indicadorConcursoEspecial: 2, acumulado: true }, src3080()),
+    ).not.toThrow();
+    expect(() =>
+      adaptCaixaMegaSena({ ...raw3080, indicadorConcursoEspecial: 2, acumulado: false }, src3080()),
+    ).not.toThrow();
+  });
+
+  it('espelho: concursoEspecial com sena zerada aceita acumulou true/false', () => {
+    const fCom = loadFixture('3084.loteriascaixa.json');
+    const comSource: DrawSource = {
+      kind: 'fallback-comunitario',
+      verifiedOfficial: false,
+      url: fCom.meta.url,
+      fetchedAt: fCom.meta.fetchedAt,
+    };
+    const raw = structuredClone(fCom.raw) as Record<string, unknown>;
+    const premiacoes = (raw.premiacoes as Record<string, unknown>[]).map((p) =>
+      p.faixa === 1 ? { ...p, ganhadores: 0, valorPremio: 0 } : p,
+    );
+    for (const acumulou of [true, false]) {
+      expect(() =>
+        adaptCommunityMegaSena({ ...raw, concursoEspecial: true, acumulou, premiacoes }, comSource),
+      ).not.toThrow();
+    }
+  });
+});

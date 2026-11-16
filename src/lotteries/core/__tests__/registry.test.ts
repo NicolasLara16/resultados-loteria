@@ -5,6 +5,9 @@
  * rota/tema obrigatórios, `rules`/`schema`/`adapt` opcionais até o C1.
  * NENHUMA regra de aposta e NENHUM dado de concurso neste ciclo.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import type { LotteryModule } from '../types';
@@ -20,11 +23,12 @@ describe('registry (C0: metadados de rota/tema)', () => {
     expect(enabled[0]?.seo.title).toBe('Mega-Sena');
   });
 
-  it('Ciclo 3.1-B/Quina: Mega e Quina têm bloco de dados; Lotofácil e Lotomania só rules (enabled: false)', () => {
+  it('Ciclo 3.1-B: Mega, Lotofácil e Quina têm bloco de dados; Lotomania só rules (todas enabled: false)', () => {
+    const comBloco = new Set(['megasena', 'lotofacil', 'quina']);
     for (const lottery of listAll()) {
       expect(lottery.rules).toBeDefined();
       expect(lottery.rules?.id).toBe(lottery.id);
-      if (lottery.id === 'megasena' || lottery.id === 'quina') {
+      if (comBloco.has(lottery.id)) {
         expect(hasDataBlock(lottery)).toBe(true);
       } else {
         expect(hasDataBlock(lottery)).toBe(false);
@@ -36,7 +40,8 @@ describe('registry (C0: metadados de rota/tema)', () => {
         expect(lottery.assertConsistency).toBeUndefined();
       }
     }
-    expect(listWithData().map((m) => m.id)).toEqual(['megasena', 'quina']);
+    expect(listWithData().map((m) => m.id)).toEqual(['megasena', 'lotofacil', 'quina']);
+    expect(getById('lotofacil')?.enabled).toBe(false);
     expect(getById('quina')?.enabled).toBe(false);
   });
 
@@ -74,6 +79,28 @@ describe('registry (C0: metadados de rota/tema)', () => {
       expect(lottery.assertConsistency).toBeDefined();
       expect(lottery.rules?.id).toBe(lottery.id);
     }
+  });
+
+  it('N5b: getById expõe o bloco de dados e o adapt despacha a fixture real da Lotofácil', () => {
+    const mod = getById('lotofacil');
+    expect(mod?.schema).toBeDefined();
+    expect(mod?.adapt).toBeDefined();
+    expect(mod?.adaptCommunity).toBeDefined();
+
+    const dir = join(process.cwd(), 'tests', 'fixtures', 'lotofacil');
+    const raw = JSON.parse(readFileSync(join(dir, '3826.caixa.json'), 'utf8')) as unknown;
+    const meta = JSON.parse(readFileSync(join(dir, '3826.caixa.meta.json'), 'utf8')) as {
+      fetchedAt: string;
+    };
+    const draw = mod!.adapt!(raw, {
+      kind: 'caixa-oficial',
+      url: 'https://servicebus2.caixa.gov.br/portaldeloterias/api/lotofacil/3826',
+      fetchedAt: meta.fetchedAt,
+      verifiedOfficial: true,
+    });
+    expect(draw.lottery).toBe('lotofacil');
+    expect(draw.contest).toBe(3826);
+    expect(draw.numbers).toHaveLength(15);
   });
 
   it('R2: getLottery casa SOMENTE pelo slug de URL exato', () => {

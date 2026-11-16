@@ -308,3 +308,100 @@ describe('rejeições (falha fechada)', () => {
     );
   });
 });
+
+describe('normalização dos opcionais do próximo concurso (ramos reais)', () => {
+  const f7164 = loadFixture('7164.caixa.json');
+  const src = () => caixaSource(f7164.meta.url, f7164.meta.fetchedAt);
+
+  function mutate(
+    transform: (payload: Record<string, unknown>) => Record<string, unknown>,
+  ): unknown {
+    return transform(structuredClone(f7164.raw) as Record<string, unknown>);
+  }
+
+  it('dataProximoConcurso presente/vazia/nula/ausente → nextDrawDate ISO ou undefined', () => {
+    expect(adaptCaixaQuina(f7164.raw, src()).nextDrawDate).toBe('2026-11-11');
+    expect(
+      adaptCaixaQuina(
+        mutate((p) => ({ ...p, dataProximoConcurso: '' })),
+        src(),
+      ).nextDrawDate,
+    ).toBeUndefined();
+    expect(
+      adaptCaixaQuina(
+        mutate((p) => ({ ...p, dataProximoConcurso: null })),
+        src(),
+      ).nextDrawDate,
+    ).toBeUndefined();
+    const semData = mutate((p) => {
+      delete p.dataProximoConcurso;
+      return p;
+    });
+    expect(adaptCaixaQuina(semData, src()).nextDrawDate).toBeUndefined();
+  });
+
+  it('numeroConcursoProximo e valorEstimadoProximoConcurso nulos/ausentes', () => {
+    const base = adaptCaixaQuina(f7164.raw, src());
+    expect(base.nextContest).toBe(7165);
+    expect(base.nextEstimateCents).toBe(900_000_000);
+
+    const nulos = adaptCaixaQuina(
+      mutate((p) => ({
+        ...p,
+        numeroConcursoProximo: null,
+        valorEstimadoProximoConcurso: null,
+      })),
+      src(),
+    );
+    expect(nulos.nextContest).toBeUndefined();
+    expect(nulos.nextEstimateCents).toBeUndefined();
+
+    const ausentes = mutate((p) => {
+      delete p.numeroConcursoProximo;
+      delete p.valorEstimadoProximoConcurso;
+      return p;
+    });
+    const semOpcionais = adaptCaixaQuina(ausentes, src());
+    expect(semOpcionais.nextContest).toBeUndefined();
+    expect(semOpcionais.nextEstimateCents).toBeUndefined();
+  });
+
+  it('acumulado divergente em concurso especial (faixa 1 zerada): aceita acumulado true/false', () => {
+    // Não-especial com faixa 1 zerada exige acumulado=true.
+    expect(() =>
+      adaptCaixaQuina(
+        mutate((p) => ({ ...p, acumulado: false })),
+        src(),
+      ),
+    ).toThrow(ConsistencyError);
+    // Especial (São João) aceita o valor do próprio payload nos dois sentidos.
+    expect(() =>
+      adaptCaixaQuina(
+        mutate((p) => ({ ...p, indicadorConcursoEspecial: 2, acumulado: true })),
+        src(),
+      ),
+    ).not.toThrow();
+    expect(() =>
+      adaptCaixaQuina(
+        mutate((p) => ({ ...p, indicadorConcursoEspecial: 2, acumulado: false })),
+        src(),
+      ),
+    ).not.toThrow();
+  });
+
+  it('espelho: concursoEspecial com faixa 1 zerada aceita acumulou true/false', () => {
+    const fCom = loadFixture('7164.loteriascaixa.json');
+    const comSource: DrawSource = {
+      kind: 'fallback-comunitario',
+      verifiedOfficial: false,
+      url: fCom.meta.url,
+      fetchedAt: fCom.meta.fetchedAt,
+    };
+    const raw = structuredClone(fCom.raw) as Record<string, unknown>;
+    for (const acumulou of [true, false]) {
+      expect(() =>
+        adaptCommunityQuina({ ...raw, concursoEspecial: true, acumulou }, comSource),
+      ).not.toThrow();
+    }
+  });
+});
