@@ -1,6 +1,6 @@
 import { combinations } from '@/lotteries/core/combinatorics';
 
-import type { VolanteModalityConfig } from './config';
+import type { VolanteScaffoldConfig } from './config';
 
 /**
  * PROVISÓRIO (substituto do `countGames` do N2): nº de jogos simples
@@ -15,7 +15,7 @@ import type { VolanteModalityConfig } from './config';
  */
 
 export function jogosEquivalentes(
-  cfg: VolanteModalityConfig,
+  cfg: VolanteScaffoldConfig,
   dezenas: readonly number[],
   trevos = 0,
 ): number {
@@ -36,7 +36,7 @@ export function jogosEquivalentes(
 
 /** Preço total em CENTAVOS = jogos × preço base (D27). 0 quando inválido. */
 export function precoEmCentavos(
-  cfg: VolanteModalityConfig,
+  cfg: VolanteScaffoldConfig,
   dezenas: readonly number[],
   trevos = 0,
 ): number {

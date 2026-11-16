@@ -71,6 +71,7 @@ export default async function HistoricoPaginaPage({ params }: PageProps) {
                 lotterySlug={lottery.slug}
                 lotteryName={lottery.name}
                 summary={item}
+                themeToken={lottery.slug}
               />
             ))}
           </div>

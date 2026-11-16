@@ -17,10 +17,10 @@ export const metadata: Metadata = {
 };
 
 /**
- * Central do conferidor (decisão do manager: seletor + volante da Mega já
- * montado por padrão). O seletor é feito de LINKS `<a href>` (B1/D34) e o
- * volante montado é o da Mega-Sena — a habilitada com `rules` — com o
- * concurso real via SSR. Tudo em (ferramentas): CSP com nonce, zero
+ * Central do conferidor (docs/15 §8.4 item 3): seletor + volante da PRIMEIRA
+ * modalidade habilitada (`listEnabled()[0]`), genérico — sem "Volante da
+ * Mega-Sena" hardcoded. O seletor é feito de LINKS `<a href>` (B1/D34) e o
+ * concurso real vem via SSR. Tudo em (ferramentas): CSP com nonce, zero
  * terceiros (D21/D4); a aposta nunca sai do navegador (P1).
  */
 export default async function ConferirPage() {
@@ -44,7 +44,7 @@ export default async function ConferirPage() {
       </div>
 
       {mega && estado && (
-        <section aria-label="Volante da Mega-Sena" className="mt-8">
+        <section aria-label={`Volante da ${mega.name}`} className="mt-8">
           {estado.state === 'unavailable' ? (
             <UnavailableNotice reason={estado.reason} />
           ) : estado.state === 'ok' || estado.state === 'stale' ? (

@@ -23,8 +23,12 @@ test.describe('Fase B — páginas informativas (fixtures reais)', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Portal de Loterias', level: 1 })).toBeVisible();
     // ok ou stale (docs/09 §2.3: regra depende do relógio); o concurso é o 3084 real.
+    // A home agora tem um card por modalidade habilitada (Mega + Quina):
+    // ambas podem estar `stale`, então o seletor precisa ser não-estrito.
     await expect(
-      page.getByText(/Último concurso disponível: 3084|Atualização pendente — último resultado/),
+      page
+        .getByText(/Último concurso disponível: 3084|Atualização pendente — último resultado/)
+        .first(),
     ).toBeVisible();
   });
 

@@ -51,25 +51,56 @@ export interface VolantePriceConfig {
   sourceUrl: string;
 }
 
+/**
+ * APRESENTAÇÃO (docs/15 §8.1 item 2): o que sobra em config.ts para TODA
+ * modalidade. Regras (universe/pick/gameSize/price/extra) vivem em `rules`.
+ */
 export interface VolanteModalityConfig {
   id: string;
   slug: string;
   name: string;
-  /** Resumo curto da regra oficial (ex.: "6 a 20 de 01 a 60"). */
+  /** Resumo curto de apresentação (ex.: "5 a 15 dezenas de 01 a 80"). */
   resumo: string;
-  universe: { min: number; max: number };
-  /** Geometria do volante físico (docs/11 §3.1). */
+  /** Geometria do volante físico (docs/11 §3.1) — apresentação, não regra. */
   grid: { rows: number; cols: number };
-  pick: { min: number; max: number };
-  /** Tamanho do jogo simples para C(n, g) (Lotomania 50; Timemania 10). */
-  gameSize: number;
-  extra: VolanteExtraConfig | null;
-  price: VolantePriceConfig;
   /** B4: identidade cromática em tokens.css (--color-lottery-<token>), com
    * contraste provado por teste unitário — NUNCA hex aqui (paleta própria do
    * portal, sem marca da CAIXA, docs/11 §2.2 + parecer B3/B4). */
   theme: { token: string };
   blocked?: { reason: string };
+
+  /* ANDAIME das modalidades AINDA sem `rules` no cliente (D42/D34). Os campos
+   * abaixo são opcionais e desaparecem no PR de habilitação de cada uma. */
+  universe?: { min: number; max: number };
+  pick?: { min: number; max: number };
+  gameSize?: number;
+  extra?: VolanteExtraConfig | null;
+  price?: VolantePriceConfig;
+}
+
+/** Modalidade com o andaime completo (sem `rules` no cliente). */
+export interface VolanteScaffoldConfig extends VolanteModalityConfig {
+  universe: { min: number; max: number };
+  pick: { min: number; max: number };
+  gameSize: number;
+  extra: VolanteExtraConfig | null;
+  price: VolantePriceConfig;
+}
+
+/** Type guard: o volante estrutural (VolanteBoard) só roda com andaime completo. */
+export function eScaffold(cfg: VolanteModalityConfig): cfg is VolanteScaffoldConfig {
+  return (
+    cfg.universe !== undefined &&
+    cfg.pick !== undefined &&
+    cfg.price !== undefined &&
+    typeof cfg.gameSize === 'number' &&
+    cfg.extra !== undefined
+  );
+}
+
+/** Metadados de apresentação de uma modalidade pelo ID canônico. */
+export function getApresentacaoById(id: string): VolanteModalityConfig | undefined {
+  return VOLANTE_MODALIDADES.find((m) => m.id === id);
 }
 
 const PRECO_FONTE_LANDING = (id: string) =>
@@ -109,16 +140,13 @@ export const VOLANTE_MODALIDADES: readonly VolanteModalityConfig[] = Object.free
     theme: { token: 'lotofacil' },
   },
   {
+    // PR Quina (D42): SÓ apresentação. universe/pick/gameSize/price vêm de
+    // `src/lotteries/quina/rules.ts` (via getRulesForClient) no BetBoard.
     id: 'quina',
     slug: 'quina',
     name: 'Quina',
     resumo: '5 a 15 dezenas de 01 a 80',
-    universe: { min: 1, max: 80 },
     grid: { rows: 8, cols: 10 },
-    pick: { min: 5, max: 15 },
-    gameSize: 5,
-    extra: null,
-    price: preco(300, 'quina'),
     theme: { token: 'quina' },
   },
   {
@@ -202,12 +230,16 @@ export const VOLANTE_MODALIDADES: readonly VolanteModalityConfig[] = Object.free
   },
 ]);
 
-/** Dezenas do volante na ordem visual: 1..max, e a Lotomania fecha com o 00. */
-export function dezenasDoVolante(cfg: VolanteModalityConfig): number[] {
+/**
+ * Dezenas do volante na ordem visual: 1..max, e a Lotomania fecha com o 00.
+ * D42: recebe `{ min, max }` diretamente de `rules.universe` (ou do andaime
+ * das modalidades ainda sem rules), não uma cópia de regras do config.
+ */
+export function dezenasDoVolante(universe: { min: number; max: number }): number[] {
   const dezenas: number[] = [];
-  for (let n = cfg.universe.min; n <= cfg.universe.max; n++) dezenas.push(n);
+  for (let n = universe.min; n <= universe.max; n++) dezenas.push(n);
   // docs/11 §3.1/§7: a Lotomania inicia em 01 e põe o 00 no fim do bilhete.
-  if (cfg.universe.min === 0) {
+  if (universe.min === 0) {
     const zero = dezenas.shift();
     if (zero !== undefined) dezenas.push(zero);
   }

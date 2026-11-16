@@ -49,7 +49,9 @@ export function VolanteCell({
       onKeyDown={onKeyDown}
       className={[
         'grid aspect-square w-full place-items-center rounded-full border-[1.5px]',
-        'min-h-9 text-[0.85rem] font-bold tabular-nums transition-transform',
+        // docs/15 §8.2: 10 colunas em 360px — circular >= 25px sem overflow;
+        // a altura maior (36px) fica só no desktop (sm:).
+        'min-h-6 text-xs font-bold tabular-nums transition-transform sm:min-h-9 sm:text-[0.85rem]',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
         hit
           ? 'scale-105 border-success bg-success font-black text-on-success ring-2 ring-success ring-offset-1 ring-offset-paper'

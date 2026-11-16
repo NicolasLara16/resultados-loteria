@@ -121,8 +121,16 @@ export default async function ConcursoPage({ params }: PageProps) {
             <h1 className="text-2xl font-bold sm:text-3xl">
               {lottery.name} · concurso {estado.data.contest}
             </h1>
-            {estado.data.status === 'parcial' && <Badge tone="neutral">Rateio em apuração</Badge>}
-            {estado.data.accumulated && <Badge tone="lottery-mega-sena">ACUMULOU</Badge>}
+            {estado.data.status === 'parcial' && (
+              <Badge tone="accent" themeToken={lottery.slug}>
+                Rateio em apuração
+              </Badge>
+            )}
+            {estado.data.accumulated && (
+              <Badge tone="accent" themeToken={lottery.slug}>
+                ACUMULOU
+              </Badge>
+            )}
           </div>
           <p className="mt-1 text-sm text-text-muted">
             Sorteado em {formatDateBR(estado.data.drawDate)}
@@ -137,6 +145,7 @@ export default async function ConcursoPage({ params }: PageProps) {
                 numbers={estado.data.numbers}
                 drawOrder={estado.data.drawOrder}
                 size="lg"
+                themeToken={lottery.slug}
               />
             </div>
           </Card>
@@ -154,6 +163,7 @@ export default async function ConcursoPage({ params }: PageProps) {
                   prizes={estado.data.prizes}
                   accumulated={estado.data.accumulated}
                   status={estado.data.status}
+                  themeToken={lottery.slug}
                 />
               </div>
             )}

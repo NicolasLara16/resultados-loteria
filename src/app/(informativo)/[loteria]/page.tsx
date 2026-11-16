@@ -69,7 +69,9 @@ export default async function LoteriaPage({ params }: PageProps) {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold sm:text-3xl">{lottery.name}</h1>
         {estado.state === 'ok' && estado.data.status === 'parcial' && (
-          <Badge tone="neutral">Rateio em apuração</Badge>
+          <Badge tone="accent" themeToken={lottery.slug}>
+            Rateio em apuração
+          </Badge>
         )}
         {estado.state === 'stale' && <Badge tone="neutral">Atualização pendente</Badge>}
       </div>
@@ -100,11 +102,17 @@ export default async function LoteriaPage({ params }: PageProps) {
               </p>
             )}
             <div className="mt-4">
-              <DrawNumbers numbers={estado.data.numbers} drawOrder={estado.data.drawOrder} />
+              <DrawNumbers
+                numbers={estado.data.numbers}
+                drawOrder={estado.data.drawOrder}
+                themeToken={lottery.slug}
+              />
             </div>
             {estado.data.accumulated && (
               <p className="mt-3">
-                <Badge tone="lottery-mega-sena">ACUMULOU</Badge>
+                <Badge tone="accent" themeToken={lottery.slug}>
+                  ACUMULOU
+                </Badge>
               </p>
             )}
             {estado.data.status === 'parcial' && (
@@ -130,6 +138,7 @@ export default async function LoteriaPage({ params }: PageProps) {
                   prizes={estado.data.prizes}
                   accumulated={estado.data.accumulated}
                   status={estado.data.status}
+                  themeToken={lottery.slug}
                 />
               </div>
             )}

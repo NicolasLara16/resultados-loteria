@@ -30,9 +30,20 @@ describe('NumberGrid (volante interativo, visual do protótipo + docs/10 §3.2/�
     const html = markup();
     expect(html.split('role="checkbox"').length - 1).toBe(60);
     expect(html.split('aria-checked="false"').length - 1).toBe(60);
-    // Células aspect-square grandes (bola visual, protótipo .cell).
+    // docs/15 §8.2: 10 colunas em 360px exigem célula circular >= 25px;
+    // a altura de 36px fica só no desktop (sm:).
     expect(html).toContain('aspect-square');
-    expect(html).toContain('min-h-9');
+    expect(html).toContain('min-h-6');
+    expect(html).toContain('sm:min-h-9');
+    expect(html).toContain('gap-1 sm:gap-1.5');
+  });
+
+  it('tema da grade é dinâmico (nunca theme-mega-sena fixo)', () => {
+    expect(markup()).toContain('theme-mega-sena');
+    const quina = markup({ universe: { min: 1, max: 80 }, totalNumbers: 80, themeToken: 'quina' });
+    expect(quina).toContain('theme-quina');
+    expect(quina).not.toContain('theme-mega-sena');
+    expect(quina.split('role="checkbox"').length - 1).toBe(80);
   });
 
   it('grade de 10 colunas também no mobile (docs/11 §7)', () => {

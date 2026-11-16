@@ -3,8 +3,14 @@
  * visuais podem ser compartilhados por import, desde que sem script de
  * terceiro). Todos os links são <a href> nativos: navegar entre o informativo
  * e as ferramentas é sempre documento completo, nunca transição cliente.
+ *
+ * docs/15 §8.4 item 3: as modalidades vêm de `listEnabled()` — nenhum link
+ * exclusivo da Mega-Sena fica hardcoded no header.
  */
+import { listEnabled } from '@/lotteries/core/registry';
+
 export function Header() {
+  const modalidades = listEnabled();
   return (
     <header className="border-b border-border bg-surface">
       <nav aria-label="Navegação principal" className="mx-auto w-full max-w-6xl px-4 sm:px-6">
@@ -30,16 +36,17 @@ export function Header() {
               Conferir apostas
             </a>
           </li>
-          <li>
-            {/* D21: cruza root layout — recarga completa obrigatória, nunca next/link. */}
-            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- D21: cruza root layout */}
-            <a
-              href="/mega-sena"
-              className="inline-flex min-h-11 items-center py-2 text-sm text-text-muted no-underline hover:underline"
-            >
-              Mega-Sena
-            </a>
-          </li>
+          {modalidades.map((modulo) => (
+            <li key={modulo.id}>
+              {/* D21: cruza root layout — recarga completa obrigatória, nunca next/link. */}
+              <a
+                href={`/${modulo.slug}`}
+                className="inline-flex min-h-11 items-center py-2 text-sm text-text-muted no-underline hover:underline"
+              >
+                {modulo.name}
+              </a>
+            </li>
+          ))}
         </ul>
       </nav>
     </header>

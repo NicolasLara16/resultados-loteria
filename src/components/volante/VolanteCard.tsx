@@ -18,9 +18,11 @@ export function VolanteCard({
   themeToken: string;
   children: ReactNode;
 }) {
+  // docs/15 §8.2: p-3 no mobile para caber células >= 25px na grade 10-col
+  // de 360px (com p-3.5 eram 23,4px — abaixo da WCAG 2.5.8).
   return (
     <div
-      className={`volante-theme theme-${themeToken} relative rounded-2xl border-2 border-accent bg-paper p-3.5 sm:p-4`}
+      className={`volante-theme theme-${themeToken} relative rounded-2xl border-2 border-accent bg-paper p-3 sm:p-4`}
     >
       {/* Picote (borda interna tracejada, protótipo .slip::before). */}
       <div

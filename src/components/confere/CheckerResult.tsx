@@ -2,11 +2,16 @@ import { Ball } from '@/components/lottery/Ball';
 import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { formatBRLFromCents, formatInt } from '@/components/lottery/format';
+import { getApresentacaoById } from '@/components/volante/config';
 import type { CheckOutcome, DrawResult, TierWin } from '@/lotteries/core/types';
 
 export interface CheckerResultProps {
   outcome: CheckOutcome;
   draw: DrawResult;
+  /** Nome canônico vindo da apresentação (docs/15 §8.1 item 4). */
+  lotteryName?: string;
+  /** Sufixo do token de cor da modalidade (nunca `theme-mega-sena` fixo). */
+  themeToken?: string;
 }
 
 /**
@@ -17,12 +22,18 @@ export interface CheckerResultProps {
  * - `estimatedTotalCents`: sempre com o aviso do bilhete oficial;
  * - todas as faixas com count 0: mensagem amigável "Não foi premiado…".
  */
-export function CheckerResult({ outcome, draw }: CheckerResultProps) {
+export function CheckerResult({
+  outcome,
+  draw,
+  lotteryName,
+  themeToken = 'mega-sena',
+}: CheckerResultProps) {
   const premiado = outcome.wins.some((w) => w.count > 0);
   const emApuracao = outcome.prizeStatus === 'em-apuracao';
+  const nome = lotteryName ?? getApresentacaoById(draw.lottery)?.name ?? draw.lottery;
 
   const anuncio = premiado
-    ? `Resultado da conferência: você acertou ${outcome.hits} dezenas da ${rotuloLoteria(draw)}. ${resumoFaixas(outcome)}`
+    ? `Resultado da conferência: você acertou ${outcome.hits} dezenas da ${nome}. ${resumoFaixas(outcome)}`
     : `Resultado da conferência: não foi premiado neste concurso. Você acertou ${outcome.hits} dezena(s).`;
 
   return (
@@ -40,7 +51,7 @@ export function CheckerResult({ outcome, draw }: CheckerResultProps) {
             <ul className="mt-2 flex flex-wrap gap-2" aria-label="Dezenas acertadas">
               {outcome.matchedNumbers.map((n) => (
                 <li key={n}>
-                  <Ball number={n} size="md" hit />
+                  <Ball number={n} size="md" themeToken={themeToken} hit />
                 </li>
               ))}
             </ul>
@@ -97,10 +108,6 @@ export function CheckerResult({ outcome, draw }: CheckerResultProps) {
       </Card>
     </div>
   );
-}
-
-function rotuloLoteria(draw: DrawResult): string {
-  return draw.lottery === 'megasena' ? 'Mega-Sena' : draw.lottery;
 }
 
 /**

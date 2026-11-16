@@ -2,78 +2,103 @@ import { expect, type Page, test } from '@playwright/test';
 
 /**
  * MEDIO-2 (reavaliação do auditor-seg — cobertura completa): sentinela de
- * PRIVACIDADE da aposta nas DUAS rotas de conferência (`/conferir` e
- * `/mega-sena/conferir`).
+ * PRIVACIDADE da aposta nas ROTAS DE CONFERÊNCIA, estendida no PR da Quina
+ * (docs/15 §8.4 item 6): `/conferir`, `/mega-sena/conferir` e
+ * `/quina/conferir`.
  *
- * Em ambas: navegação de DOCUMENTO a partir de página informativa, marcação
- * de uma aposta sentinela REAL (dezenas que NÃO são as do concurso 3084 →
- * 0 acertos, determinístico) e verificação de que NADA da aposta sai do
- * navegador:
+ * Em todas: navegação de DOCUMENTO a partir da home, marcação de uma aposta
+ * sentinela REAL (dezenas que NÃO são as do concurso do snapshot → 0 acertos)
+ * e verificação de que NADA da aposta sai do navegador:
  * - TODA requisição interceptada (página + contexto/service worker):
- *   URL completa (com hash), método, postData, beacon/fetch/XHR (nenhum
- *   POST/PUT/PATCH), WebSocket;
+ *   URL completa (com hash), método, postData, beacon/fetch/XHR, WebSocket;
  * - nenhum host terceiro;
- * - a sequência da sentinela é buscada em MÚLTIPLAS FORMAS em URL, corpo,
- *   hash e console: separada por vírgula/espaço/hífen, com e sem zero à
- *   esquerda, concatenada ("071321344558"), JSON, base64 e URL-encoded
- *   (FORMAS_SENTINELA abaixo);
- * - page.url() e location.hash conferidos EXPLICITAMENTE após apostar e
- *   após "Conferir com o resultado" (nunca contêm a aposta);
- * - documento NOVO provado por marcador `window.__medio2` DEFINIDO antes da
- *   navegação e CONFERIDO (undefined) depois dela — SPA/bfcache manteria o
- *   marcador (e o estado da aposta);
+ * - a sequência sentinela é buscada em MÚLTIPLAS FORMAS em URL, corpo, hash e
+ *   console: vírgula/espaço/hífen, com e sem zero à esquerda, concatenada,
+ *   JSON, base64 e URL-encoded;
+ * - page.url() e location.hash conferidos explicitamente após apostar e após
+ *   "Conferir com o resultado";
+ * - documento NOVO provado por marcador `window.__medio2` definido na página
+ *   anterior e ausente no conferidor (SPA/bfcache manteria o marcador);
  * - navegação informativa → conferir → informativa → voltar: documento novo
- *   e aposta ZERADA (nada restaurado de bfcache/storage);
- * - caminhos extras: aposta INVÁLIDA (menos que o mínimo, mensagem de
- *   validação e "Conferir" desabilitado) e Surpresinha (preenchimento
- *   aleatório local, `crypto.getRandomValues` — sem rede).
+ *   e aposta ZERADA;
+ * - caminhos extras: aposta INVÁLIDA e Surpresinha (local, crypto.getRandomValues).
  *
- * LIMITE documentado (logs do servidor/proxy): o stdout do webServer não é
- * acessível ao processo de teste (Playwright o herda do terminal), então
- * NÃO há asserção direta sobre o log do servidor aqui. A garantia equivalente
- * é o rastro completo do cliente: nenhuma requisição sai do navegador com
- * corpo ou URL contendo a aposta (POST/PUT/PATCH proibidos e postData nulo),
- * logo não existe conteúdo de aposta a ser logado no servidor. A observação
- * do log real de produção fica para a observabilidade do deploy (docs/09 §7).
+ * LIMITE documentado: o stdout do webServer não é acessível ao teste; a
+ * garantia equivalente é o rastro do cliente (nenhuma requisição sai com corpo
+ * ou URL contendo a aposta — POST/PUT/PATCH proibidos e postData nulo).
  */
 
-const SENTINELA = [7, 13, 21, 34, 48, 55]; // dezenas de teste (fora do 3084)
+interface RotaConfig {
+  rota: string;
+  /** Hub informativo de retorno (a home tem CTA por modalidade). */
+  hub: string;
+  /** Dezenas com 0 acertos contra o concurso real do snapshot. */
+  sentinela: readonly number[];
+  /** Mínimo de dezenas da modalidade. */
+  min: number;
+  /** Mensagem de validação para `min - 1` dezenas. */
+  mensagemErro: string;
+}
 
-/** Base64 das sequências canônicas (Node no processo de teste). */
-const B64_COMUM = Buffer.from('7,13,21,34,48,55').toString('base64');
-const B64_ZEROS = Buffer.from('071321344558').toString('base64');
-const B64_JSON = Buffer.from('{"dezenas":[7,13,21,34,48,55]}').toString('base64');
-
-const FORMAS_SENTINELA = [
-  // Formas originais:
-  '7, 13, 21, 34, 48, 55',
-  '[7, 13, 21, 34, 48, 55]',
-  '[7,13,21,34,48,55]',
-  'dezena=7',
-  'dezenas=7',
-  'bet=',
-  // Variantes pedidas pela auditoria (MEDIO-2, cobertura completa):
-  '7,13,21,34,48,55', // vírgula, sem zero à esquerda
-  '7 13 21 34 48 55', // espaço
-  '7-13-21-34-48-55', // hífen
-  '07,13,21,34,48,55', // vírgula, com zero à esquerda
-  '07 13 21 34 48 55', // espaço, com zero à esquerda
-  '07-13-21-34-48-55', // hífen, com zero à esquerda
-  '71321344855', // concatenada SEM zero à esquerda
-  '071321344558', // concatenada COM zero à esquerda (2 dígitos)
-  'dezena=07', // query com zero à esquerda
-  'dezenas=07',
-  '{"dezenas":[7,13,21,34,48,55]}', // JSON
-  '{"numbers":[7,13,21,34,48,55]}', // JSON (campo do domínio)
-  B64_COMUM, // base64 da sequência por vírgula
-  B64_ZEROS, // base64 da concatenada com zero
-  B64_JSON, // base64 do JSON
-  '7%2C13%2C21%2C34%2C48%2C55', // URL-encoded vírgula
-  '07%2C13%2C21%2C34%2C48%2C55', // URL-encoded vírgula com zero
-  '7%2013%2021%2034%2048%2055', // URL-encoded espaço
-  '%5B7%2C13%2C21%2C34%2C48%2C55%5D', // URL-encoded array
+const ROTAS: readonly RotaConfig[] = [
+  {
+    rota: '/conferir',
+    hub: '/mega-sena',
+    sentinela: [7, 13, 21, 34, 48, 55],
+    min: 6,
+    mensagemErro: 'A aposta tem 5 dezenas; marque pelo menos 6.',
+  },
+  {
+    rota: '/mega-sena/conferir',
+    hub: '/mega-sena',
+    sentinela: [7, 13, 21, 34, 48, 55],
+    min: 6,
+    mensagemErro: 'A aposta tem 5 dezenas; marque pelo menos 6.',
+  },
+  {
+    rota: '/quina/conferir',
+    hub: '/quina',
+    // 7164 = 26,30,50,62,65 → nenhuma destas é sorteada (0 acertos).
+    sentinela: [7, 13, 21, 34, 48],
+    min: 5,
+    mensagemErro: 'A aposta tem 4 dezenas; marque pelo menos 5.',
+  },
 ];
+
 const HOST_LOCAL = '127.0.0.1';
+
+/** Todas as formas conhecidas da sequência sentinela (MEDIO-2, cobertura completa). */
+function formasSentinela(numeros: readonly number[]): string[] {
+  const csv = numeros.join(',');
+  const zeros = numeros.map((n) => String(n).padStart(2, '0'));
+  return [
+    numeros.join(', '),
+    `[${numeros.join(', ')}]`,
+    `[${csv}]`,
+    'dezena=7',
+    'dezenas=7',
+    'bet=',
+    csv,
+    numeros.join(' '),
+    numeros.join('-'),
+    zeros.join(','),
+    zeros.join(' '),
+    zeros.join('-'),
+    numeros.join(''),
+    zeros.join(''),
+    'dezena=07',
+    'dezenas=07',
+    `{"dezenas":[${csv}]}`,
+    `{"numbers":[${csv}]}`,
+    Buffer.from(csv).toString('base64'),
+    Buffer.from(zeros.join('')).toString('base64'),
+    Buffer.from(`{"dezenas":[${csv}]}`).toString('base64'),
+    '7%2C13%2C21%2C34%2C48',
+    '07%2C13%2C21%2C34%2C48',
+    '7%2013%2021%2034%2048',
+    '%5B7%2C13%2C21%2C34%2C48%5D',
+  ];
+}
 
 interface Rastro {
   metodo: string;
@@ -83,7 +108,6 @@ interface Rastro {
 }
 
 function monitorar(page: Page, rastro: Rastro[], hosts: Set<string>, consoleSuspeito: string[]) {
-  // Toda requisição da página E do contexto (service workers, prefetch...).
   const capturar = (req: import('@playwright/test').Request, tipo: string) => {
     rastro.push({ metodo: req.method(), url: req.url(), postData: req.postData(), tipo });
     const host = new URL(req.url()).hostname;
@@ -98,14 +122,16 @@ function monitorar(page: Page, rastro: Rastro[], hosts: Set<string>, consoleSusp
   page.on('pageerror', (err) => consoleSuspeito.push(`pageerror: ${String(err)}`));
 }
 
-/** Nada do rastro pode conter dezenas da sentinela ou sair para terceiros. */
-function auditarRastro(rastro: Rastro[], hosts: Set<string>, consoleSuspeito: string[]) {
+function auditarRastro(
+  rastro: Rastro[],
+  hosts: Set<string>,
+  consoleSuspeito: string[],
+  formas: readonly string[],
+) {
   for (const r of rastro) {
-    // Nenhuma escrita para o servidor: a aposta nunca é enviada (P1).
     expect(r.metodo, `${r.metodo} ${r.url}`).not.toMatch(/^(POST|PUT|PATCH)$/);
     expect(r.postData, `corpo em ${r.metodo} ${r.url}`).toBeNull();
-    // Nenhuma dezena sentinela na URL/corpo/hash, em NENHUMA forma.
-    for (const forma of FORMAS_SENTINELA) {
+    for (const forma of formas) {
       expect(`${r.url} ${r.postData ?? ''}`, `sentinela em ${r.metodo} ${r.url}`).not.toContain(
         forma,
       );
@@ -113,23 +139,21 @@ function auditarRastro(rastro: Rastro[], hosts: Set<string>, consoleSuspeito: st
   }
   expect([...hosts], 'hosts de terceiros').toEqual([]);
   for (const linha of consoleSuspeito) {
-    for (const forma of FORMAS_SENTINELA) {
+    for (const forma of formas) {
       expect(linha, `sentinela no console: ${linha}`).not.toContain(forma);
     }
   }
 }
 
-/** URL corrente e hash NÃO contêm a aposta (pós-aposta e pós-Conferir). */
-async function auditarUrlEHash(page: Page, rotulo: string) {
+async function auditarUrlEHash(page: Page, rotulo: string, formas: readonly string[]) {
   const url = page.url();
-  for (const forma of FORMAS_SENTINELA) {
+  for (const forma of formas) {
     expect(url, `${rotulo}: sentinela na URL: ${url}`).not.toContain(forma);
   }
   const hash = await page.evaluate(() => window.location.hash);
-  for (const forma of FORMAS_SENTINELA) {
+  for (const forma of formas) {
     expect(hash, `${rotulo}: sentinela no hash: ${hash}`).not.toContain(forma);
   }
-  // Nenhuma dessas interações (marcar, Conferir, voltar) cria fragmento:
   expect(hash, `${rotulo}: hash inesperado`).toBe('');
 }
 
@@ -144,7 +168,6 @@ async function auditarArmazenamento(page: Page, rotulo: string) {
       caches: await caches.keys(),
     };
   });
-  // Nenhum dado da aposta persistido (P1/D4): storage vazio na rota limpa.
   expect(estado.local, `${rotulo}: localStorage`).toEqual({});
   expect(estado.session, `${rotulo}: sessionStorage`).toEqual({});
   expect(estado.cookies, `${rotulo}: cookies`).toBe('');
@@ -152,79 +175,64 @@ async function auditarArmazenamento(page: Page, rotulo: string) {
   expect(estado.caches, `${rotulo}: CacheStorage`).toEqual([]);
 }
 
-async function marcarSentinela(page: Page) {
-  for (const d of SENTINELA) {
-    await page.getByRole('checkbox', { name: `Dezena ${d}` }).click();
+async function marcarSentinela(page: Page, cfg: RotaConfig) {
+  for (const d of cfg.sentinela) {
+    await page.getByRole('checkbox', { name: `Dezena ${d}`, exact: true }).click();
   }
   // 0 acertos contra o concurso real: resultado determinístico.
   await expect(page.getByText(/Não foi premiado neste concurso/)).toBeVisible();
 }
 
-/** Define o marcador do documento atual (a asserção é o documentoEhNovo). */
+/** CTA nativo da home para a rota (gerado por listEnabled(), D21). */
+async function entrarPelaHome(page: Page, cfg: RotaConfig) {
+  const cta = page.locator(`main a[href="${cfg.rota}"]`).first();
+  await Promise.all([page.waitForURL(cfg.rota), cta.click()]);
+  await expect(page).toHaveURL(`http://${HOST_LOCAL}:3000${cfg.rota}`);
+}
+
 async function marcarDocumentoSuporte(page: Page) {
   await page.evaluate(() => {
     (window as unknown as Record<string, string>).__medio2 = 'marcado';
   });
 }
 
-/**
- * O documento atual é NOVO: o marcador definido na página ANTERIOR não
- * sobreviveu (navegação de documento completo). Transição SPA ou restauração
- * de bfcache manteria o marcador — e o estado da aposta.
- */
 async function documentoEhNovo(page: Page, rotulo: string) {
   const marcador = await page.evaluate(
     () => (window as unknown as Record<string, unknown>).__medio2,
   );
-  expect(
-    marcador,
-    `${rotulo}: documento NÃO é novo (marcador sobreviveu — SPA/bfcache?)`,
-  ).toBeUndefined();
+  expect(marcador, `${rotulo}: documento NÃO é novo (SPA/bfcache?)`).toBeUndefined();
 }
 
-test.describe('MEDIO-2: sentinela de aposta nas duas rotas de conferência', () => {
-  for (const rota of ['/conferir', '/mega-sena/conferir']) {
-    test(`nenhum vazamento com aposta sentinela em ${rota}`, async ({ page }) => {
+test.describe('MEDIO-2: sentinela de aposta nas rotas de conferência', () => {
+  for (const cfg of ROTAS) {
+    const formas = formasSentinela(cfg.sentinela);
+
+    test(`nenhum vazamento com aposta sentinela em ${cfg.rota}`, async ({ page }) => {
       const rastro: Rastro[] = [];
       const hosts = new Set<string>();
       const consoleSuspeito: string[] = [];
       monitorar(page, rastro, hosts, consoleSuspeito);
 
-      // Navegação de DOCUMENTO a partir de página informativa (CTA da home).
       await page.goto('/');
       await marcarDocumentoSuporte(page);
-      const cta = page
-        .locator('main a', {
-          hasText: rota === '/mega-sena/conferir' ? 'Conferir Mega-Sena' : 'Conferir apostas',
-        })
-        .first();
-      await Promise.all([page.waitForURL(rota), cta.click()]);
-      await expect(page).toHaveURL(`http://${HOST_LOCAL}:3000${rota}`);
-      // Documento NOVO ao chegar no conferidor (marcador não sobreviveu).
-      await documentoEhNovo(page, `${rota} chegada`);
+      await entrarPelaHome(page, cfg);
+      await documentoEhNovo(page, `${cfg.rota} chegada`);
+      await auditarArmazenamento(page, `${cfg.rota} pré-aposta`);
 
-      // Armazenamento já limpo ANTES de digitar qualquer coisa.
-      await auditarArmazenamento(page, `${rota} pré-aposta`);
+      await marcarSentinela(page, cfg);
 
-      // Aposta sentinela: 6 dezenas que NÃO estão no concurso real.
-      await marcarSentinela(page);
+      await auditarUrlEHash(page, `${cfg.rota} pós-aposta`, formas);
+      await auditarArmazenamento(page, `${cfg.rota} pós-aposta`);
 
-      // URL/hash explícitos após apostar; armazenamento continua vazio (P1/D4).
-      await auditarUrlEHash(page, `${rota} pós-aposta`);
-      await auditarArmazenamento(page, `${rota} pós-aposta`);
-
-      // "Conferir com o resultado" (só rola a página: nenhuma navegação/rede).
       const conferir = page.getByRole('button', { name: 'Conferir com o resultado' });
       await expect(conferir).toBeEnabled();
       await conferir.click();
-      // URL/hash explícitos após Conferir: nenhum fragmento, nenhum dezena.
-      await auditarUrlEHash(page, `${rota} pós-conferir`);
+      await auditarUrlEHash(page, `${cfg.rota} pós-conferir`, formas);
 
-      // Auditoria do rastro completo da sessão.
-      auditarRastro(rastro, hosts, consoleSuspeito);
+      auditarRastro(rastro, hosts, consoleSuspeito, formas);
     });
 
-    test(`navegação de documento e aposta zerada em ${rota}`, async ({ page }) => {
+    test(`navegação de documento e aposta zerada em ${cfg.rota}`, async ({ page }) => {
       const rastro: Rastro[] = [];
       const hosts = new Set<string>();
       const consoleSuspeito: string[] = [];
@@ -232,41 +240,32 @@ test.describe('MEDIO-2: sentinela de aposta nas duas rotas de conferência', () 
 
       await page.goto('/');
       await marcarDocumentoSuporte(page);
-      const cta =
-        rota === '/mega-sena/conferir'
-          ? page.locator('main a', { hasText: 'Conferir Mega-Sena' }).first()
-          : page.locator('main a', { hasText: 'Conferir apostas' }).first();
-      await Promise.all([page.waitForURL(rota), cta.click()]);
-      await documentoEhNovo(page, `${rota} chegada`);
-      await marcarSentinela(page);
-      // Marcador definido NO documento com a aposta: se o goBack restaurar
-      // esse documento (bfcache), o marcador sobrevive e a asserção falha.
+      await entrarPelaHome(page, cfg);
+      await documentoEhNovo(page, `${cfg.rota} chegada`);
+      await marcarSentinela(page, cfg);
       await marcarDocumentoSuporte(page);
-      await auditarUrlEHash(page, `${rota} pós-aposta`);
+      await auditarUrlEHash(page, `${cfg.rota} pós-aposta`, formas);
 
       // De volta ao informativo (documento completo, B1/D21).
-      const linkVolta = page.locator('nav[aria-label="Navegação principal"] a', {
-        hasText: 'Mega-Sena',
-      });
-      await Promise.all([page.waitForURL('/mega-sena'), linkVolta.click()]);
-      await documentoEhNovo(page, `${rota} volta ao informativo`);
+      const linkVolta = page.locator(`nav[aria-label="Navegação principal"] a[href="${cfg.hub}"]`);
+      await Promise.all([page.waitForURL(cfg.hub), linkVolta.click()]);
+      await documentoEhNovo(page, `${cfg.rota} volta ao informativo`);
       await marcarDocumentoSuporte(page);
 
-      // Voltar/avançar: documento novo (sem bfcache, no-store) e SEM aposta.
-      await Promise.all([page.waitForURL(rota), page.goBack()]);
-      await documentoEhNovo(page, `${rota} pós-voltar`);
-      await auditarUrlEHash(page, `${rota} pós-voltar`);
+      await Promise.all([page.waitForURL(cfg.rota), page.goBack()]);
+      await documentoEhNovo(page, `${cfg.rota} pós-voltar`);
+      await auditarUrlEHash(page, `${cfg.rota} pós-voltar`, formas);
       const contadorAposVoltar = await page
         .locator('aside[aria-label="Seu jogo"] b')
         .first()
         .textContent();
-      expect(contadorAposVoltar, 'aposta restaurada após voltar (vazamento)').toBe('0');
+      expect(contadorAposVoltar, 'aposta restaurada após voltar').toBe('0');
 
-      await auditarArmazenamento(page, `${rota} pós-voltar`);
-      auditarRastro(rastro, hosts, consoleSuspeito);
+      await auditarArmazenamento(page, `${cfg.rota} pós-voltar`);
+      auditarRastro(rastro, hosts, consoleSuspeito, formas);
     });
 
-    test(`erro com aposta inválida em ${rota}`, async ({ page }) => {
+    test(`erro com aposta inválida em ${cfg.rota}`, async ({ page }) => {
       const rastro: Rastro[] = [];
       const hosts = new Set<string>();
       const consoleSuspeito: string[] = [];
@@ -274,29 +273,22 @@ test.describe('MEDIO-2: sentinela de aposta nas duas rotas de conferência', () 
 
       await page.goto('/');
       await marcarDocumentoSuporte(page);
-      const cta =
-        rota === '/mega-sena/conferir'
-          ? page.locator('main a', { hasText: 'Conferir Mega-Sena' }).first()
-          : page.locator('main a', { hasText: 'Conferir apostas' }).first();
-      await Promise.all([page.waitForURL(rota), cta.click()]);
-      await documentoEhNovo(page, `${rota} chegada`);
+      await entrarPelaHome(page, cfg);
+      await documentoEhNovo(page, `${cfg.rota} chegada`);
 
-      // Aposta INVÁLIDA: 5 dezenas (menos que o mínimo de 6) — caminho de
-      // erro com mensagem de validação, sem conferência e sem envio.
-      for (const d of SENTINELA.slice(0, 5)) {
-        await page.getByRole('checkbox', { name: `Dezena ${d}` }).click();
+      // Aposta INVÁLIDA: uma dezena abaixo do mínimo da modalidade.
+      for (const d of cfg.sentinela.slice(0, cfg.min - 1)) {
+        await page.getByRole('checkbox', { name: `Dezena ${d}`, exact: true }).click();
       }
-      await expect(
-        page.getByText('A aposta tem 5 dezenas; marque pelo menos 6.').first(),
-      ).toBeVisible();
+      await expect(page.getByText(cfg.mensagemErro).first()).toBeVisible();
       await expect(page.getByRole('button', { name: 'Conferir com o resultado' })).toBeDisabled();
 
-      await auditarUrlEHash(page, `${rota} erro`);
-      await auditarArmazenamento(page, `${rota} erro`);
-      auditarRastro(rastro, hosts, consoleSuspeito);
+      await auditarUrlEHash(page, `${cfg.rota} erro`, formas);
+      await auditarArmazenamento(page, `${cfg.rota} erro`);
+      auditarRastro(rastro, hosts, consoleSuspeito, formas);
     });
 
-    test(`surpresinha em ${rota}`, async ({ page }) => {
+    test(`surpresinha em ${cfg.rota}`, async ({ page }) => {
       const rastro: Rastro[] = [];
       const hosts = new Set<string>();
       const consoleSuspeito: string[] = [];
@@ -304,23 +296,17 @@ test.describe('MEDIO-2: sentinela de aposta nas duas rotas de conferência', () 
 
       await page.goto('/');
       await marcarDocumentoSuporte(page);
-      const cta =
-        rota === '/mega-sena/conferir'
-          ? page.locator('main a', { hasText: 'Conferir Mega-Sena' }).first()
-          : page.locator('main a', { hasText: 'Conferir apostas' }).first();
-      await Promise.all([page.waitForURL(rota), cta.click()]);
-      await documentoEhNovo(page, `${rota} chegada`);
+      await entrarPelaHome(page, cfg);
+      await documentoEhNovo(page, `${cfg.rota} chegada`);
 
-      // Surpresinha: preenchimento aleatório LOCAL (crypto.getRandomValues).
       await page.getByRole('button', { name: 'Surpresinha' }).click();
       const contador = await page.locator('aside[aria-label="Seu jogo"] b').first().textContent();
-      expect(contador, 'surpresinha deve marcar o jogo mínimo (6 dezenas)').toBe('6');
-      // A conferência automática roda no cliente, contra o concurso real.
+      expect(contador, `surpresinha deve marcar o mínimo (${cfg.min})`).toBe(String(cfg.min));
       await expect(page.locator('#resultado-conferencia')).toBeVisible();
 
-      await auditarUrlEHash(page, `${rota} surpresinha`);
-      await auditarArmazenamento(page, `${rota} surpresinha`);
-      auditarRastro(rastro, hosts, consoleSuspeito);
+      await auditarUrlEHash(page, `${cfg.rota} surpresinha`, formas);
+      await auditarArmazenamento(page, `${cfg.rota} surpresinha`);
+      auditarRastro(rastro, hosts, consoleSuspeito, formas);
     });
   }
 });

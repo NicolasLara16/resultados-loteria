@@ -2,8 +2,10 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 /**
- * A11y (docs/05 C0: axe sem violações) nas páginas-chave do C0.
- * Roda no projeto desktop-chrome; regras WCAG 2.x A/AA (tags wcag2a, wcag2aa).
+ * A11y (docs/05 C0, docs/15 §8.4 item 6): axe sem violações nas páginas-chave,
+ * em WCAG 2.x A/AA (tags wcag2a, wcag2aa). As rotas da Quina (PR D34) são
+ * varridas TAMBÉM em `colorScheme: 'dark'` — o papel do volante escurece
+ * (docs/15 §8.4 item 1) e o contraste precisa continuar AA.
  */
 
 async function scan(page: import('@playwright/test').Page, path: string) {
@@ -32,12 +34,25 @@ const ROTAS_AXE = [
   '/mega-sena/concurso/3084',
   '/mega-sena/historico',
   '/mega-sena/conferir',
+  '/quina',
+  '/quina/concurso/7164',
+  '/quina/historico',
+  '/quina/conferir',
   '/rota-inexistente-404',
 ];
 
-test.describe('axe sem violações (C0/Fase B/C)', () => {
+test.describe('axe sem violações (C0/Fase B/C/3.1 — modo claro)', () => {
   for (const rota of ROTAS_AXE) {
     test(`sem violações em ${rota}`, async ({ page }) => {
+      await scan(page, rota);
+    });
+  }
+});
+
+test.describe('axe sem violações nas rotas da Quina (modo escuro)', () => {
+  test.use({ colorScheme: 'dark' });
+  for (const rota of ['/quina', '/quina/concurso/7164', '/quina/historico', '/quina/conferir']) {
+    test(`sem violações no dark em ${rota}`, async ({ page }) => {
       await scan(page, rota);
     });
   }

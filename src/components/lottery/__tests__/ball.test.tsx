@@ -49,12 +49,20 @@ describe('Ball (componente atômico puro)', () => {
     expect(html).toContain('acerto da aposta');
   });
 
-  it('estado normal usa o par AA (bg-action/text-on-action, docs/02 §4.2 ajustado)', () => {
+  it('estado normal usa o acento da modalidade (docs/15 §8.4 item 2)', () => {
     const html = markup({ number: FIXTURE_DEZENA });
-    expect(html).toContain('bg-action');
-    expect(html).toContain('text-on-action');
+    expect(html).toContain('bg-accent');
+    expect(html).toContain('text-accent-ink');
+    expect(html).toContain('volante-theme theme-mega-sena');
+    expect(html).not.toContain('bg-action');
     expect(html).not.toContain('bg-lottery-mega-sena');
     expect(html).not.toContain('animate-pulse-once');
+  });
+
+  it('tema é dinâmico: a Quina não herda a cor da Mega', () => {
+    const html = markup({ number: FIXTURE_DEZENA, themeToken: 'quina' });
+    expect(html).toContain('volante-theme theme-quina');
+    expect(html).not.toContain('theme-mega-sena');
   });
 
   it('exibe marcador visual da ordem de extração, oculto do leitor de tela', () => {

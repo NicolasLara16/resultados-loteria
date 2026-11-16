@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createDrawRepository } from '../../src/data/repository/read';
 import { createDrawService } from '../../src/data/service';
-import { buildE2eSnapshot } from '../support/build-e2e-snapshot';
+import { buildE2eSnapshot, E2E_QUINA_CONTEST } from '../support/build-e2e-snapshot';
 
 let dir: string | null = null;
 
@@ -29,6 +29,7 @@ describe('buildE2eSnapshot (B1)', () => {
     expect(result.count).toBe(5);
     expect(result.firstContest).toBe(3080);
     expect(result.lastContest).toBe(3084);
+    expect(result.quinaContest).toBe(E2E_QUINA_CONTEST);
 
     const service = createDrawService(createDrawRepository(dir), {
       // Relógio injetado (injeção mínima no service, docs/09 §7): fixado
@@ -60,6 +61,23 @@ describe('buildE2eSnapshot (B1)', () => {
       expect(page.data.items.map((i) => i.contest)).toEqual([3084, 3083, 3082, 3081, 3080]);
       expect(page.data.totalPages).toBe(1);
     }
+
+    // Quina: 1 concurso REAL (7164) contíguo, lido pela MESMA leitura de produção.
+    const quina = await createDrawService(createDrawRepository(dir)).getByNumber(
+      'quina',
+      E2E_QUINA_CONTEST,
+    );
+    expect(quina.state).toBe('ok');
+    if (quina.state === 'ok') {
+      expect(quina.data.numbers).toEqual([26, 30, 50, 62, 65]);
+      expect(quina.data.drawDate).toBe('2026-11-10');
+    }
+  });
+
+  it('prepara o volume canônico .data-e2e (Mega + Quina) usado pelo build e pelo Playwright', async () => {
+    const resultado = await buildE2eSnapshot('.data-e2e');
+    expect(resultado.count).toBe(5);
+    expect(resultado.quinaContest).toBe(E2E_QUINA_CONTEST);
   });
 
   it('é idempotente (mesmo sha256 no manifesto)', async () => {

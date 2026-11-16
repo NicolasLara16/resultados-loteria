@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Container } from '@/components/layout/Container';
+import { DrawNumbers } from '@/components/lottery/DrawNumbers';
 import { JsonLd } from '@/components/lottery/JsonLd';
 import { organizationJsonLd, websiteJsonLd } from '@/components/lottery/structured-data';
 
@@ -22,9 +23,10 @@ export const metadata: Metadata = {
 const BASE_URL = process.env.SITE_URL ?? '';
 
 /**
- * Home (docs/10 §2, Tela 1): resumo por modalidade habilitada, com os 4
- * estados de DataState (ok, stale, parcial via draw.status, unavailable).
- * CTAs para o conferidor são <a href> nativos (D21: documento completo).
+ * Home (docs/10 §2 Tela 1 / docs/15 §8.4 item 3): vitrine de TODAS as
+ * modalidades habilitadas (`listEnabled()`), cada uma com seu último concurso,
+ * estado (ok/stale/parcial/unavailable) e CTA `<a href="/<slug>/conferir">`
+ * nativo (D21). Nenhum CTA exclusivo da Mega-Sena fica hardcoded.
  */
 export default async function HomePage() {
   const service = getDrawService();
@@ -44,14 +46,11 @@ export default async function HomePage() {
       <div className="mt-6 flex flex-wrap gap-3">
         {/* D21: cruza root layout — recarga completa obrigatória, nunca next/link. */}
         <Button href="/conferir">Conferir apostas</Button>
-        <Button href="/mega-sena/conferir" variant="secondary">
-          Conferir Mega-Sena
-        </Button>
       </div>
 
       <section aria-label="Últimos resultados" className="mt-8">
         <h2 className="text-lg font-semibold">Últimos resultados</h2>
-        <div className="mt-4 space-y-4">
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
           {ultimos.map(({ modulo, estado }) => (
             <Card key={modulo.id}>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -61,14 +60,30 @@ export default async function HomePage() {
                   </a>
                 </h3>
                 {estado.state === 'ok' && estado.data.status === 'parcial' && (
-                  <Badge tone="neutral">Rateio em apuração</Badge>
+                  <Badge tone="accent" themeToken={modulo.slug}>
+                    Rateio em apuração
+                  </Badge>
                 )}
+                {estado.state === 'stale' && <Badge tone="neutral">Atualização pendente</Badge>}
               </div>
-              {estado.state === 'ok' && (
-                <p className="mt-2 text-sm text-text-muted">
-                  Último concurso disponível: {estado.data.contest} ·{' '}
-                  {estado.data.drawDate.split('-').reverse().join('/')}
-                </p>
+
+              {(estado.state === 'ok' || estado.state === 'stale') && (
+                <>
+                  <p className="mt-2 text-sm text-text-muted">
+                    {estado.state === 'ok'
+                      ? 'Último concurso disponível:'
+                      : 'Último resultado datado:'}{' '}
+                    {estado.data.contest} · {estado.data.drawDate.split('-').reverse().join('/')}
+                  </p>
+                  <div className="mt-3">
+                    <DrawNumbers
+                      numbers={estado.data.numbers}
+                      drawOrder={estado.data.drawOrder}
+                      size="sm"
+                      themeToken={modulo.slug}
+                    />
+                  </div>
+                </>
               )}
               {estado.state === 'stale' && (
                 <p className="mt-2 text-sm text-warning">
@@ -81,6 +96,16 @@ export default async function HomePage() {
                   Resultados indisponíveis temporariamente para esta modalidade.
                 </p>
               )}
+
+              {/* D21: cruza root layout — documento completo, nunca next/link. */}
+              <p className="mt-4">
+                <a
+                  href={`/${modulo.slug}/conferir`}
+                  className="inline-flex min-h-11 items-center rounded-xl border border-border bg-surface px-4 py-2 text-sm font-semibold text-text no-underline hover:bg-surface-muted"
+                >
+                  Conferir apostas da {modulo.name}
+                </a>
+              </p>
             </Card>
           ))}
         </div>

@@ -68,6 +68,12 @@ describe('sitemap — filtro D35 (docs/12 §5.4)', () => {
     expect(entradas.find((e) => e.url === '/mega-sena/concurso/3084')?.lastModified).toBe(
       '2026-11-10',
     );
+    // Quina (PR D34): mesma regra, com o concurso real 7164 do snapshot.
+    expect(urls).toContain('/quina');
+    expect(urls).toContain('/quina/conferir');
+    expect(urls).toContain('/quina/historico');
+    expect(urls).toContain('/quina/concurso/7164');
+    expect(entradas.find((e) => e.url === '/quina/concurso/7164')?.lastModified).toBe('2026-11-10');
     // Página 1 do histórico paginado NÃO duplica (canonical é /historico).
     expect(urls.some((u) => u.includes('/historico/pagina/'))).toBe(false);
   });

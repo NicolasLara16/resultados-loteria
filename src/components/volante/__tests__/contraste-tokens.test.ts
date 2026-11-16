@@ -96,6 +96,42 @@ describe('contraste dos tokens do volante (parecer B4)', () => {
 });
 
 /**
+ * docs/15 §8.4 item 1 (achado crítico da baseline): `--color-paper` era HEX
+ * LITERAL em `@theme inline`, então Tailwind resolvia `.bg-paper` estaticamente
+ * e o volante NÃO escurecia no dark. A correção exige REFERÊNCIA semântica.
+ */
+describe('papel do volante troca de tema (docs/15 §8.4 item 1)', () => {
+  const css = readFileSync(CAMINHO_TOKENS, 'utf8');
+  const themeInline = css.slice(css.indexOf('@theme inline {'));
+
+  it('@theme inline publica var(--semantic-paper), não hex literal', () => {
+    expect(themeInline).toMatch(/--color-paper:\s*var\(--semantic-paper\)/);
+    expect(themeInline).toMatch(/--color-paper-line:\s*var\(--semantic-paper-line\)/);
+    expect(themeInline.slice(0, themeInline.indexOf('}'))).not.toMatch(
+      /--color-paper:\s*#[0-9a-fA-F]{6}/,
+    );
+  });
+
+  it(':root e dark definem os dois pares semânticos', () => {
+    const root = css.slice(0, css.indexOf('@media (prefers-color-scheme: dark)'));
+    const dark = css.slice(
+      css.indexOf('@media (prefers-color-scheme: dark)'),
+      css.indexOf('@theme inline {'),
+    );
+    expect(root).toMatch(/--semantic-paper:\s*#fffdf7/);
+    expect(root).toMatch(/--semantic-paper-line:\s*#e7dfc9/);
+    expect(dark).toMatch(/--semantic-paper:\s*#20262c/);
+    expect(dark).toMatch(/--semantic-paper-line:\s*#39424b/);
+  });
+
+  it('o utilitário volante-theme também referencia (sem redefinição hex)', () => {
+    const util = css.slice(css.indexOf('@utility volante-theme {'));
+    expect(util).toMatch(/--color-paper:\s*var\(--semantic-paper\)/);
+    expect(util).not.toMatch(/--color-paper:\s*#[0-9a-fA-F]{6}/);
+  });
+});
+
+/**
  * Par do banner de aviso (StaleBanner/FallbackWarning): `text-warning` sobre
  * `bg-warning/10` (10% do warning sobre o fundo da página). WCAG 1.4.3 AA =
  * 4,5:1 para texto de 14px; a borda (não-texto, WCAG 1.4.11) exige 3:1.

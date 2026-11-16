@@ -8,6 +8,8 @@ export interface PrizeTableProps {
   prizes: PrizeTier[];
   accumulated: boolean;
   status: 'parcial' | 'completo';
+  /** Sufixo do token de cor da modalidade (docs/15 §8.4 item 2). */
+  themeToken?: string;
 }
 
 /**
@@ -17,7 +19,12 @@ export interface PrizeTableProps {
  *   estimativa percentual inventada (D20).
  * - `accumulated`: badge "ACUMULOU" na faixa principal (Sena).
  */
-export function PrizeTable({ prizes, accumulated, status }: PrizeTableProps) {
+export function PrizeTable({
+  prizes,
+  accumulated,
+  status,
+  themeToken = 'mega-sena',
+}: PrizeTableProps) {
   const parcial = status === 'parcial';
 
   return (
@@ -53,7 +60,9 @@ export function PrizeTable({ prizes, accumulated, status }: PrizeTableProps) {
                   {prize.description}
                   {accumulated && prize.tier === 1 && (
                     <span className="ml-2 inline-block align-middle">
-                      <Badge tone="lottery-mega-sena">ACUMULOU</Badge>
+                      <Badge tone="accent" themeToken={themeToken}>
+                        ACUMULOU
+                      </Badge>
                     </span>
                   )}
                 </th>

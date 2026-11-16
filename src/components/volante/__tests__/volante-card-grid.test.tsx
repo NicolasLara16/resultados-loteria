@@ -3,15 +3,20 @@ import { describe, expect, it } from 'vitest';
 
 import { VolanteCard } from '../VolanteCard';
 import { VolanteGrid } from '../VolanteGrid';
-import { VOLANTE_MODALIDADES } from '../config';
+import { eScaffold, getApresentacaoById, VOLANTE_MODALIDADES } from '../config';
 
 /** React SSR insere <!-- --> entre nós de texto adjacentes. */
 function limpar(html: string): string {
   return html.replace(/<!--[\s\S]*?-->/g, '');
 }
 
-const FIXTURE_MEGA = VOLANTE_MODALIDADES.find((m) => m.id === 'megasena')!;
-const FIXTURE_LOTOMANIA = VOLANTE_MODALIDADES.find((m) => m.id === 'lotomania')!;
+function scaffold(id: string) {
+  const cfg = getApresentacaoById(id) ?? VOLANTE_MODALIDADES.find((m) => m.id === id);
+  if (!cfg || !eScaffold(cfg)) throw new Error(`${id} não tem andaime de regras`);
+  return cfg;
+}
+const FIXTURE_MEGA = scaffold('megasena');
+const FIXTURE_LOTOMANIA = scaffold('lotomania');
 
 function markupGrid(cfg = FIXTURE_MEGA, selected: number[] = []) {
   return limpar(

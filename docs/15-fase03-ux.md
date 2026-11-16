@@ -3,12 +3,13 @@
 > **Responsável:** adm-design (Design, UX e Frontend)  
 > **Destinatários:** manager (Coordenador), op-front (Implementação UI), adm-eng (Engenharia de Dados e Regras), auditor-seg (Auditoria Independente de Segurança)  
 > **Status:** Especificação Técnica e Contrato Visual da Fase 03  
-> **Data:** 13 de novembro de 2026  
+> **Data:** 13 de novembro de 2026 *(atualizado em 16/11/2026 com a Especificação Executiva do Ciclo 3.1 — §8)*  
 > **Bases e Diretrizes Normativas:**  
-> - `docs/00-arquitetura.md` (Decisões D1–D36, com destaque para D21: dois root layouts isolados, D27: centavos inteiros, D28: `DataState`, D31: motor genérico, D33: apostas múltiplas somam cotas, D34: habilitação por modalidade em PR único, D36: backfill por janela recente).  
+> - `docs/00-arquitetura.md` (Decisões D1–D43, com destaque para D21: dois root layouts isolados, D27: centavos inteiros, D28: `DataState`, D31: motor genérico, D33: apostas múltiplas somam cotas, D34: habilitação por modalidade em PR único, D35: sitemap só com dados reais, D36: backfill por janela recente, D42: remoção da duplicata de `config.ts` a cada habilitação).  
 > - `docs/10-fase02-contratos-ui.md` (Contratos de UI e semântica de estados).  
 > - `docs/11-redesign-volante.md` (Direção de arte do volante de papel, tokens, alvos de toque e acessibilidade).  
 > - `docs/12-contrato-modalidades.md` (Contrato de dados, regras e oráculos das 8 primeiras modalidades).  
+> - `docs/14-fase03-plano.md` (Plano da Fase 03, ciclo 3.1 e decisões D37–D42).  
 > - `docs/referencia/volante-prototipo.html` (Protótipo aprovado pelo usuário: cartões sólidos coloridos, volante de papel, painel "Seu Jogo").  
 > - `docs/referencia/parecer-adm-eng-docs11.md` (Parecer técnico: ajustes B1–B6).  
 
@@ -566,6 +567,118 @@ PASSO 4: AUDITORIA DE TECLADO E ARIA
 
 Com a homologação deste documento `docs/15-fase03-ux.md`:
 1. O **adm-eng** conclui a documentação das regras e fixtures em `docs/14` (pesquisa de status de ativas/inativas e contratos de dados das novas modalidades).
-2. O **op-front** inicia a execução do **Ciclo 3.1** (Lotofácil, Quina, Lotomania), consumindo os tokens e estruturas aqui especificadas.
+2. O **op-front** inicia a execução do **Ciclo 3.1** (Quina → Lotofácil → Lotomania, em PRs separados conforme D34), consumindo os tokens e estruturas aqui especificadas.
 3. O **auditor-seg** acompanha o isolamento estrito de D21 em todas as novas rotas.
-4. O **adm-design** realiza o review visual e validação formal de cada PR conforme o protocolo da Seção 6.2.
+4. O **adm-design** realiza o review visual e validação formal de cada PR conforme o protocolo da Seção 6.2 e da Seção 8.
+
+---
+
+## 8. Especificação Executiva de UI do Ciclo 3.1: Quina e Lotofácil (D34, D35, D42)
+
+Esta seção detalha o contrato de implementação do `op-front` e os critérios de revisão do `adm-design` para as duas primeiras habilitações do Ciclo 3.1: **PR 1 (`quina`)** e **PR 2 (`lotofacil`)**. Nenhuma modalidade é habilitada (`enabled: true`) sem o aval explícito do `adm-eng` de que o bloco de dados está fechado e sem o pacote completo (D34).
+
+### 8.1 Arquitetura de Fonte Única (`D42`) e Limpeza de `config.ts`
+
+No código herdado da Fase 02, existem dois fluxos paralelos (`BetBoard` em `src/components/confere/` fixo na Mega-Sena e `VolanteBoard` em `src/components/volante/` lendo o andaime `config.ts`). Para habilitar Quina e Lotofácil sem duplicação de regras:
+
+1. **Contrato cliente (`src/components/confere/rules-client.ts`):**
+   - Cada PR de habilitação adiciona **apenas** a sua modalidade no mapa `REGRAS_CLIENTE`, importando exclusivamente `src/lotteries/<id>/rules`:
+     - PR Quina: `import { quinaRules } from '@/lotteries/quina/rules';` → `quina: quinaRules`.
+     - PR Lotofácil: `import { lotofacilRules } from '@/lotteries/lotofacil/rules';` → `lotofacil: lotofacilRules`.
+   - Proibido importar `index.ts`, `schema.ts`, `adapter.ts`, `registry.ts` ou `caixa-schema.ts` (regra de lint D21/cliente).
+
+2. **Remoção da duplicata em `src/components/volante/config.ts` (Decisão D42 / F6 do `docs/14`):**
+   - Ao habilitar uma modalidade com `rules`, os campos de regra (`universe`, `pick`, `gameSize`, `price` e eventuais limites de `extra`) **devem ser removidos** da entrada correspondente em `config.ts`.
+   - Permanece em `config.ts` **exclusivamente apresentação**: `id`, `slug`, `name`, `resumo` (texto curto de apresentação), `grid: { rows, cols }`, `theme: { token }` e `blocked?`.
+   - O helper `dezenasDoVolante` passa a receber `{ min, max }` diretamente de `rules.universe` (mantendo a apresentação da Lotomania com `"00"` ao final quando chegar a vez dela).
+   - Para modalidades ainda desabilitadas/sem `rules` no cliente (`duplasena`, `timemania`, `diadesorte`, `maismilionaria`, além da `lotofacil` enquanto só a Quina estiver no ar), `config.ts` preserva o andaime existente até o respectivo PR de habilitação.
+
+3. **Motor único no `BetBoard` (`src/components/confere/BetBoard.tsx`):**
+   - O `BetBoard` consome **exclusivamente** `rules` (via `getRulesForClient(lotteryId)`) + metadados visuais (`lotteryName`, `themeToken`, `grid.cols` vindos da camada de apresentação):
+     - Faixa e limites: `rules.universe` e `rules.pick`.
+     - Contagem de jogos e preço: `countGames(bet, rules)` de `@/lotteries/core/check` (D14/D31) × `rules.price.value` (em centavos, D27), exibindo `rules.price.validFrom` e `rules.price.sourceUrl` no rodapé do painel `"Seu jogo"`. **Nunca** calcular combinações localmente com `combinations(selected.length, pick.min)` fora do motor.
+     - Progresso e status: `betProgress(bet, rules)` de `@/lotteries/core/check` — o valor em R$ e o botão `"Conferir com o resultado"` só habilitam quando `progress.valid === true`.
+     - Surpresinha: `surpresinha(rules, randomIntInclusive)` de `@/lotteries/core/check` com gerador baseado em `crypto.getRandomValues` com amostragem por rejeição (B5; nunca `Math.random()`).
+     - Validação e conferência: `rules.validate(bet)` e `rules.check(bet, draw)`.
+   - **Tema dinâmico:** `VolanteCard`, `NumberGrid` e `<aside aria-label="Seu jogo">` aplicam `volante-theme theme-${themeToken}` (nunca `theme-mega-sena` hardcoded). No painel `"Seu jogo"`, os cartões de estatística (`Dezenas marcadas` / `Valor da aposta`) e o status válido usam `bg-accent-soft` / `bg-accent text-accent-ink` (alinhados a `SeuJogoPanel` e ao protótipo aprovado), respeitando o contraste AA em claro e escuro.
+
+4. **Componentes compartilhados (`NumberGrid`, `VolanteCell`, `CheckerResult`):**
+   - `NumberGrid`: recebe `themeToken`, `cols` (`10` na Quina, `5` na Lotofácil), `universe`, `totalNumbers = universe.max - universe.min + 1`, `selectedNumbers`, `drawnNumbers?`, `limitReached`, `disabled`. Mantém roving tabindex 2D (`vizinhoGrade` usando `cols`), `role="checkbox"`, `aria-checked`, `aria-label="Dezena X"` (cardinal natural, sem estado), `aria-disabled="true"` no limite máximo e aviso `aria-live="polite"`.
+   - `CheckerResult`: recebe `lotteryName` e `themeToken` (removendo o fallback `draw.lottery === 'megasena' ? 'Mega-Sena' : draw.lottery`). Exibe `Ball` com o tema da modalidade, cada faixa de `outcome.wins[]` usando `w.label` e `w.hits` (`Quina (5 acertos)`, `Quadra (4 acertos)`, `Terno (3 acertos)`, `Duque (2 acertos)`; `15 acertos`..`11 acertos`), e respeita `prizeStatus === 'em-apuracao'` (D9).
+
+---
+
+### 8.2 Especificação da Quina (`quina`) — PR 1 do 3.1-5
+
+| Aspecto | Especificação Normativa (Fonte: `src/lotteries/quina/rules.ts` + `tokens.css`) |
+| --- | --- |
+| **Identificadores** | `id: 'quina'` · `slug: 'quina'` · `name: 'Quina'` |
+| **Token cromático** | `themeToken: 'quina'` (`volante-theme theme-quina`) · Claro `#2b4fb8` (7,21:1 c/ `#ffffff`) · Escuro `#60a5fa` (7,02:1 c/ `#0f172a`) |
+| **Geometria do volante** | **8 linhas × 10 colunas** (`volante-grid-10`), dezenas `01` a `80` (`universe: 1..80`) |
+| **Seleção permitida** | **5 a 15 dezenas** (`pick: { min: 5, max: 15 }`, jogo simples `g = 5`) |
+| **Preço base (`rules.price`)** | **R$ 3,00** (`300` centavos, `validFrom: '2026-11-12'`, fonte `landing/quina`) |
+| **Faixas (`rules.prizeTiers`)** | `1: Quina (5)` · `2: Quadra (4)` · `3: Terno (3)` · `4: Duque (2)` |
+| **Resumo de apresentação** | `"5 a 15 dezenas de 01 a 80"` |
+
+* **Estados obrigatórios do painel "Seu jogo" e conferência (Quina):**
+  1. **Vazio (0 dezenas):** `"Toque nas dezenas do volante para montar o jogo."` · Valor: `"—"` · Botões `Limpar` e `Conferir` desabilitados.
+  2. **Parcial (ex.: 3 dezenas):** `"Marque mais 2 dezenas para um jogo válido."` · Valor: `"—"` · `Conferir` desabilitado.
+  3. **Mínimo válido (5 dezenas):** `1 jogo` · Valor: `"R$ 3,00"` · `"Jogo válido. Pronto para conferir."` · `Conferir` habilitado.
+  4. **Aposta múltipla (ex.: 7 dezenas):** `C(7, 5) = 21 jogos` · Valor: `"R$ 63,00"`.
+  5. **Limite máximo (15 dezenas):** `C(15, 5) = 3.003 jogos` · Valor: `"R$ 9.009,00"` · `"Jogo válido. Limite de 15 dezenas atingido."` · As 65 dezenas restantes recebem `aria-disabled="true"` (sem `disabled` HTML) e `Surpresinha` fica desabilitada.
+  6. **Conferido (ex.: fixture `7164` ou `7051`):** Dezenas acertadas ganham estilo `hit` (`bg-success text-on-success`); `CheckerResult` lista cotas nas 4 faixas (`Quina`, `Quadra`, `Terno`, `Duque`), estimativa total em R$ (se `completo`) ou `"Rateio em apuração pela CAIXA"` (se `parcial`) e o aviso legal do bilhete oficial.
+* **Geometria 360px × 640px (grade 10 colunas — ajuste empírico):**
+  - Na auditoria visual atual da grade 10-colunas em `360×640px`, o conjunto `p-3.5` + `gap-1.5` + `min-h-9` resulta em células de **`23,4 × 36 px`** (oval vertical abaixo da largura mínima de `24 px` da WCAG 2.5.8).
+  - No PR da Quina, reduzir o padding horizontal do `VolanteCard` em mobile (`p-3 sm:p-4`), o gap da grade 10-colunas para `gap-1` (`4px`) abaixo de `400px` (`sm:gap-1.5`) e trocar `min-h-9` por `min-h-6 sm:min-h-9` com `aspect-square` e fonte `text-xs sm:text-[0.85rem]`, garantindo células **circulares `>= 25 × 25 px`** sem overflow horizontal (`scrollWidth <= clientWidth`).
+
+---
+
+### 8.3 Especificação da Lotofácil (`lotofacil`) — PR 2 do 3.1-5
+
+| Aspecto | Especificação Normativa (Fonte: `src/lotteries/lotofacil/rules.ts` + `tokens.css`) |
+| --- | --- |
+| **Identificadores** | `id: 'lotofacil'` · `slug: 'lotofacil'` · `name: 'Lotofácil'` |
+| **Token cromático** | `themeToken: 'lotofacil'` (`volante-theme theme-lotofacil`) · Claro `#8e2fa0` (6,85:1 c/ `#ffffff`) · Escuro `#c084fc` (6,76:1 c/ `#0f172a`) |
+| **Geometria do volante** | **5 linhas × 5 colunas** (`volante-grid-5`), dezenas `01` a `25` (`universe: 1..25`) |
+| **Seleção permitida** | **15 a 20 dezenas** (`pick: { min: 15, max: 20 }`, jogo simples `g = 15`) |
+| **Preço base (`rules.price`)** | **R$ 3,50** (`350` centavos, `validFrom: '2026-11-12'`, fonte `landing/lotofacil`) |
+| **Faixas (`rules.prizeTiers`)** | `1: 15 acertos` · `2: 14 acertos` · `3: 13 acertos` · `4: 12 acertos` · `5: 11 acertos` |
+| **Resumo de apresentação** | `"15 a 20 dezenas de 01 a 25"` |
+
+* **Ergonomia da grade 5×5 no Desktop (`>= 640px`) e Mobile (`360px`):**
+  - No desktop (`1280px`), limitar a largura da grade `volante-grid-5` (ex.: `mx-auto max-w-md`, ~448px) para evitar círculos desproporcionais (~120px de diâmetro). Cada célula fica em ~72–78px de diâmetro com boa leitura e altura equilibrada ao lado do painel `"Seu jogo"`.
+  - No mobile (`360px`), a grade 5×5 ocupa toda a largura útil do cartão (`~52–56px` por célula), atendendo com folga à WCAG 2.5.5/2.5.8.
+* **Estados obrigatórios do painel "Seu jogo" e conferência (Lotofácil):**
+  1. **Vazio (0 dezenas):** `"Toque nas dezenas do volante para montar o jogo."` · Valor: `"—"`.
+  2. **Parcial (ex.: 10 dezenas):** `"Marque mais 5 dezenas para um jogo válido."` · Valor: `"—"`.
+  3. **Mínimo válido (15 dezenas):** `1 jogo` · Valor: `"R$ 3,50"`.
+  4. **Aposta múltipla (ex.: 16 dezenas):** `C(16, 15) = 16 jogos` · Valor: `"R$ 56,00"`.
+  5. **Limite máximo (20 dezenas):** `C(20, 15) = 15.504 jogos` · Valor: `"R$ 54.264,00"` · `"Jogo válido. Limite de 20 dezenas atingido."` · As 5 dezenas restantes recebem `aria-disabled="true"`.
+  6. **Conferido (ex.: fixture `3826` ou `3780`):** Dezenas acertadas ganham estilo `hit`; `CheckerResult` lista cotas nas 5 faixas (`15 acertos` a `11 acertos`) com estimativa total em R$ ou `"em apuração"`.
+
+---
+
+### 8.4 Páginas Compartilhadas, Tematização e Gate de Aceite por PR
+
+1. **Correção de Modo Escuro do Papel (`src/styles/tokens.css` — bloqueador visual encontrado na auditoria):**
+   - No Tailwind v4, `--color-paper: #fffdf7` e `--color-paper-line: #e7dfc9` dentro de `@theme inline` são resolvidos estaticamente como hex literal em `.bg-paper`, ignorando a redefinição de `--color-paper: #20262c` dentro de `@utility volante-theme`. No modo escuro atual, o cartão de papel permanece creme claro (`#fffdf7`) com título e subtítulo claros em contraste insuficiente.
+   - **Correção obrigatória:** declarar `--semantic-paper: #fffdf7` e `--semantic-paper-line: #e7dfc9` em `:root` (e `#20262c` / `#39424b` em `@media (prefers-color-scheme: dark)`), e referenciar `--color-paper: var(--semantic-paper);` e `--color-paper-line: var(--semantic-paper-line);` dentro de `@theme inline`.
+2. **Tematização sem hardcode de Mega-Sena:**
+   - `Ball`, `DrawNumbers`, `ContestCard` e `Badge` passam a aceitar o tema da modalidade (`themeToken` ou `lotterySlug` mapeado para `volante-theme theme-${slug}` + `bg-accent text-accent-ink`, e `Badge tone="accent"` no lugar de `lottery-mega-sena` fixo nas páginas genéricas).
+   - Páginas `/[loteria]`, `/[loteria]/concurso/[numero]` e `/[loteria]/historico` aplicam `lottery.theme` / `lottery.slug` sem nenhum `if (lottery.id === 'quina')`.
+3. **Home (`/`), `Header` e `/conferir`:**
+   - Home (`/`) exibe cartões de todas as modalidades em `listEnabled()` (com último concurso, estado `ok`/`stale`/`parcial`/`unavailable` e `<a href="/<slug>/conferir">` nativo D21), sem CTA fixo exclusivo da Mega-Sena.
+   - `Header` exibe links para `/` (`Portal de Loterias`), `/conferir` (`Conferir apostas`) e modalidades habilitadas (`listEnabled()`), todos via `<a href>` (D21).
+   - `/conferir` usa `listEnabled()[0]` de forma genérica (sem `"Volante da Mega-Sena"` hardcoded).
+4. **`GameSelector`:**
+   - No PR da Quina (`quinaModule.enabled = true`), `GameSelector` exibe **Mega-Sena** e **Quina** como cartões clicáveis (`<a href="/mega-sena/conferir">` e `<a href="/quina/conferir">`, sem `"em breve"`), mantendo `Lotofácil` e as demais como `"em breve"` sem link (D34).
+   - No PR da Lotofácil (`lotofacilModule.enabled = true`), **Lotofácil** também perde `"em breve"` e ganha `<a href="/lotofacil/conferir">`.
+5. **Estados em `/[loteria]/conferir` e rotas informativas (D28, D9, D10, P2):**
+   - `ok` e `parcial`: volante ativo + badge `"Rateio em apuração pela CAIXA"` se `parcial`.
+   - `stale`: exibir `StaleBanner` também em `/[loteria]/conferir` (acima do `BetBoard`), mantendo o volante operável contra o último dado válido datado.
+   - `unavailable`: informativo responde HTTP 200 com `noindex`; conferidor exibe `UnavailableNotice` sem renderizar o volante habilitado (P2).
+   - `not-found`: em `/[loteria]/concurso/[numero]` e `/[loteria]/historico/pagina/[n]` fora da faixa, `notFound()` (HTTP 404 real); em `/[loteria]/conferir?concurso=N` inexistente, exibir aviso claro de concurso não encontrado com link `<a href="/[slug]/conferir">` para conferir o último concurso disponível (nunca área vazia abaixo do selo de privacidade).
+6. **Sitemap (D35) e Gate E2E/Privacidade:**
+   - `sitemap.ts` inclui `/<slug>`, `/<slug>/conferir`, `/<slug>/historico` e `/<slug>/concurso/<n>` somente quando `allContests(id).length > 0`.
+   - `tests/e2e/sentinela-aposta.spec.ts` e `tests/e2e/acessibilidade.spec.ts` devem cobrir a nova rota (`/${slug}/conferir`, `/${slug}`, `/${slug}/concurso/...`, `/${slug}/historico`), garantindo 0 violações `axe` (`wcag2a`, `wcag2aa`) **em modo claro e em modo escuro** (`colorScheme: 'dark'`), isolamento D21, zero vazamento de aposta sentinela, e screenshots em `360×640` e `1280×800` (claro e escuro) nos 5 estados do §6.2.
+

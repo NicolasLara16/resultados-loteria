@@ -4,10 +4,10 @@ import { useRef, useState } from 'react';
 
 import { vizinhoGrade } from '@/components/confere/selecao';
 import { VolanteCell } from './VolanteCell';
-import { dezenasDoVolante, type VolanteModalityConfig } from './config';
+import { dezenasDoVolante, type VolanteScaffoldConfig } from './config';
 
 export interface VolanteGridProps {
-  config: VolanteModalityConfig;
+  config: VolanteScaffoldConfig;
   selected: readonly number[];
   disabled?: boolean;
   onToggle: (n: number) => void;
@@ -22,7 +22,7 @@ export interface VolanteGridProps {
 export function VolanteGrid({ config, selected, disabled = false, onToggle }: VolanteGridProps) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const [aviso, setAviso] = useState<string | null>(null);
-  const dezenas = dezenasDoVolante(config);
+  const dezenas = dezenasDoVolante(config.universe);
   const cols = config.grid.cols;
   const limitReached = selected.length >= config.pick.max;
 
@@ -54,7 +54,7 @@ export function VolanteGrid({ config, selected, disabled = false, onToggle }: Vo
     <div
       role="group"
       aria-label={`Volante de apostas da ${config.name}`}
-      className={`volante-theme theme-${config.theme.token} volante-grid-${cols} grid gap-1.5 ${disabled ? 'opacity-60' : ''}`}
+      className={`volante-theme theme-${config.theme.token} volante-grid-${cols} grid gap-1 sm:gap-1.5 ${disabled ? 'opacity-60' : ''}`}
     >
       {dezenas.map((n, i) => (
         <VolanteCell

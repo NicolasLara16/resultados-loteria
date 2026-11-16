@@ -16,6 +16,13 @@
   --semantic-text-muted: #475569; /* Slate 600 — contraste 5.9:1 */
   --semantic-surface-muted: #f1f5f9; /* Slate 100 — fundo de placeholders */
 
+  /* Papel do volante (docs/11 §2.1, docs/15 §8.4 item 1): variáveis
+   * SEMÂNTICAS trocadas pelo tema. `@theme inline` publica `--color-paper`
+   * como `var(--semantic-paper)` — se o hex ficasse LITERAL lá, Tailwind
+   * resolvia `.bg-paper` estaticamente e o papel nunca escurecia no dark. */
+  --semantic-paper: #fffdf7;
+  --semantic-paper-line: #e7dfc9;
+
   /* Cores de estado (docs/03 §3) */
   --semantic-success: #15803d; /* Green 700 (AA sobre branco) */
   /* Amber 800: o par do aviso (text-warning sobre bg-warning/10) exige AA
@@ -59,6 +66,10 @@
     --semantic-text: #f8fafc; /* Slate 50 — contraste 14.2:1 */
     --semantic-text-muted: #94a3b8; /* Slate 400 — contraste 6.5:1 */
     --semantic-surface-muted: #172033; /* escurecido da paleta, sem cor fora do docs/02 */
+
+    /* Papel do volante escurece junto com o tema (docs/15 §8.4 item 1). */
+    --semantic-paper: #20262c;
+    --semantic-paper-line: #39424b;
 
     --semantic-success: #4ade80; /* Green 400 — AA sobre Slate 800 */
     /* Amber 400 sobre bg-warning/10 no escuro: ~9,7:1 (AA 4,5:1 ok) — medido
@@ -128,10 +139,11 @@
   --color-accent-ink: var(--accent-ink, var(--color-on-lottery));
   --color-accent-soft: var(--accent-soft, transparent);
 
-  /* Papel com picote; os valores por tema são redefinidos no escopo do
-   * .volante-theme. */
-  --color-paper: #fffdf7;
-  --color-paper-line: #e7dfc9;
+  /* Papel: REFERÊNCIA às variáveis semânticas (docs/15 §8.4 item 1).
+   * Nunca hex literal em @theme inline — Tailwind resolveria `.bg-paper`
+   * estaticamente e o papel não escureceria no modo escuro. */
+  --color-paper: var(--semantic-paper);
+  --color-paper-line: var(--semantic-paper-line);
 
   /* Tipografia (docs/02 §4.3): Inter via next/font (variável --font-inter no
      (informativo)); fallback em sistema se a fonte não estiver carregada. */
@@ -160,8 +172,11 @@
  * trocam claro/escuro sem JS.
  */
 @utility volante-theme {
-  --color-paper: #fffdf7;
-  --color-paper-line: #e7dfc9;
+  /* Espelha as variáveis semânticas para o escopo do cartão (docs/15 §8.4).
+   * O toggle claro/escuro acontece em :root; aqui só se repete a REFERÊNCIA,
+   * sem hex e sem redefinição por media query. */
+  --color-paper: var(--semantic-paper);
+  --color-paper-line: var(--semantic-paper-line);
   /* B4: o accent da modalidade vem dos tokens existentes (--color-lottery-<slug>),
    * NUNCA de hex no config.ts nem style inline (CSP de (ferramentas) bloqueia
    * style inline). O par tema é escolhido pelas classes .theme-<slug>. */
@@ -170,8 +185,6 @@
   --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
 
   @media (prefers-color-scheme: dark) {
-    --color-paper: #20262c;
-    --color-paper-line: #39424b;
     --accent-soft: color-mix(in srgb, var(--accent) 22%, transparent);
   }
 }

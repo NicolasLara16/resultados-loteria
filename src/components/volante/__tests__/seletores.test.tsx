@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { GameSelector } from '../GameSelector';
 import { SeuJogoPanel } from '../SeuJogoPanel';
 import { ExtrasSelector } from '../ExtrasSelector';
-import { VOLANTE_MODALIDADES } from '../config';
+import { eScaffold, getApresentacaoById, VOLANTE_MODALIDADES } from '../config';
 
 /** React SSR insere <!-- --> entre nós de texto adjacentes. */
 function limpar(html: string): string {
@@ -12,10 +12,15 @@ function limpar(html: string): string {
 }
 
 const FIXTURES = new Map(VOLANTE_MODALIDADES.map((m) => [m.id, m]));
-const MEGA = FIXTURES.get('megasena')!;
-const MAIS = FIXTURES.get('maismilionaria')!;
-const DIA = FIXTURES.get('diadesorte')!;
-const TIME = FIXTURES.get('timemania')!;
+function scaffold(id: string) {
+  const cfg = getApresentacaoById(id) ?? FIXTURES.get(id);
+  if (!cfg || !eScaffold(cfg)) throw new Error(`${id} não tem andaime de regras`);
+  return cfg;
+}
+const MEGA = scaffold('megasena');
+const MAIS = scaffold('maismilionaria');
+const DIA = scaffold('diadesorte');
+const TIME = scaffold('timemania');
 
 describe('GameSelector (links <a href>, parecer B1)', () => {
   it('modalidades habilitadas: links de documento completo (nunca next/link)', () => {

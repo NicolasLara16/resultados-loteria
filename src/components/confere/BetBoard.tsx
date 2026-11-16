@@ -4,12 +4,13 @@ import { useMemo, useState } from 'react';
 
 import { Badge } from '@/components/ui/Badge';
 import { VolanteCard } from '@/components/volante/VolanteCard';
+import { getApresentacaoById } from '@/components/volante/config';
 import { NumberGrid } from './NumberGrid';
 import { CheckerResult } from './CheckerResult';
 import { getRulesForClient } from './rules-client';
 import { completarSelecao, limparSelecao } from './selecao';
 import { formatBRLFromCents, formatInt } from '@/components/lottery/format';
-import { combinations } from '@/lotteries/core/combinatorics';
+import { betProgress, countGames, surpresinha } from '@/lotteries/core/check';
 import type {
   Bet,
   CheckOutcome,
@@ -27,51 +28,61 @@ export interface BetBoardProps {
   contest: number;
 }
 
-/** randomInt sem viés via crypto.getRandomValues (parecer B5; nunca Math.random). */
-function randomInt(maxInclusive: number): number {
-  const max = Math.floor(0xffffffff / (maxInclusive + 1)) * (maxInclusive + 1);
+/** randomInt inclusivo sem viés via crypto.getRandomValues (B5; nunca Math.random). */
+function randomIntInclusive(min: number, max: number): number {
+  const span = max - min + 1;
+  const limit = Math.floor(0x100000000 / span) * span;
   const buf = new Uint32Array(1);
   let valor: number;
   do {
     crypto.getRandomValues(buf);
     valor = buf[0] ?? 0;
-  } while (valor >= max);
-  return valor % (maxInclusive + 1);
+  } while (valor >= limit);
+  return min + (valor % span);
 }
 
 /**
  * Orquestrador do conferidor individual (docs/10 §2 Tela 5; Fase C) com o
  * VISUAL do protótipo aprovado (docs/referencia/volante-prototipo.html):
  * slip de papel à esquerda e painel "Seu jogo" à direita (empilhado <860px).
- * - a aposta vive SOMENTE em memória (estado React) — sem storage, sem rede;
- * - validação `rules.validate` e conferência `rules.check` (D14) client-side;
- * - painel do protótipo: bolas, contagem, "Valor da aposta" (tabela
- *   versionada em centavos D27), status e ações (B2).
+ *
+ * Fonte única de regras (D42 / docs/15 §8.1): faixa, contagem, progresso,
+ * preço, validação e conferência vêm SEMPRE de `rules` via `getRulesForClient`;
+ * `config.ts` fornece só apresentação (nome, grid.cols e theme.token).
+ * A aposta vive SOMENTE em memória (estado React) — sem storage, sem rede.
  */
 export function BetBoard({ lotteryId, draw, contest }: BetBoardProps) {
   const rules: LotteryRules | undefined = useMemo(() => getRulesForClient(lotteryId), [lotteryId]);
+  const apresentacao = getApresentacaoById(lotteryId);
+  const themeToken = apresentacao?.theme.token ?? 'mega-sena';
+  const lotteryName = apresentacao?.name ?? lotteryId;
+  const cols = apresentacao?.grid.cols ?? 10;
+
   const [selected, setSelected] = useState<number[]>([]);
   const [erroValidacao, setErroValidacao] = useState<string | null>(null);
 
   const pick = rules?.pick ?? { min: 6, max: 20 };
   const universe = rules?.universe ?? { min: 1, max: 60 };
-  const limitReached = selected.length >= pick.max;
-
   const bet: Bet = { numbers: selected };
+  const progress = rules ? betProgress(bet, rules) : null;
+  const limitReached = progress?.atMax ?? false;
+
   const validacao = rules?.validate(bet);
   const invalido = validacao && !validacao.valid && selected.length > 0;
   const mensagemErro = invalido ? (validacao.errors[0]?.message ?? null) : erroValidacao;
 
   const outcome: CheckOutcome | null = useMemo(() => {
-    if (!rules || selected.length < pick.min || selected.length > pick.max) return null;
+    if (!rules || !betProgress(bet, rules).valid) return null;
     const aposta: Bet = { numbers: selected };
     if (!rules.validate(aposta).valid) return null;
     return rules.check(aposta, draw);
-  }, [rules, selected, draw, pick.min, pick.max]);
+    // `bet` é derivado de `selected`; a dependência explícita evita stale closure.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rules, selected, draw]);
 
-  const jogos = selected.length >= pick.min ? combinations(selected.length, pick.min) : 0;
+  const jogos = rules && selected.length >= pick.min ? countGames(bet, rules) : 0;
   const preco = jogos * (rules?.price.value ?? 0);
-  const faltam = Math.max(0, pick.min - selected.length);
+  const faltam = progress?.missingNumbers ?? Math.max(0, pick.min - selected.length);
   const pronto = outcome !== null;
 
   function alternar(n: number) {
@@ -83,13 +94,11 @@ export function BetBoard({ lotteryId, draw, contest }: BetBoardProps) {
     });
   }
 
-  function surpresinha() {
+  function surpresinhaLocal() {
+    if (!rules) return;
     setErroValidacao(null);
-    const sorteadas = new Set(selected);
-    while (sorteadas.size < pick.min) {
-      sorteadas.add(randomInt(universe.max - universe.min) + universe.min);
-    }
-    setSelected([...sorteadas].sort((a, b) => a - b));
+    const aposta = surpresinha(rules, randomIntInclusive);
+    setSelected(aposta.numbers);
   }
 
   const status = mensagensStatus();
@@ -112,7 +121,7 @@ export function BetBoard({ lotteryId, draw, contest }: BetBoardProps) {
       <VolanteCard
         name="Marque suas dezenas"
         resumo={`Conferindo contra o concurso ${contest} · ${draw.drawDate.split('-').reverse().join('/')}${draw.status === 'parcial' ? ' · rateio em apuração' : ''}`}
-        themeToken="mega-sena"
+        themeToken={themeToken}
       >
         {draw.status === 'parcial' && (
           <p className="mb-3">
@@ -122,18 +131,20 @@ export function BetBoard({ lotteryId, draw, contest }: BetBoardProps) {
         <div className="mt-3">
           <NumberGrid
             universe={universe}
+            totalNumbers={universe.max - universe.min + 1}
             selectedNumbers={selected}
             drawnNumbers={pronto ? draw.numbers : undefined}
             onToggleNumber={alternar}
             disabled={rules === undefined}
             limitReached={limitReached}
-            cols={10}
+            cols={cols}
+            themeToken={themeToken}
           />
         </div>
         <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button
             type="button"
-            onClick={surpresinha}
+            onClick={surpresinhaLocal}
             disabled={limitReached}
             className="inline-flex min-h-11 items-center justify-center rounded-xl border-[1.5px] border-border bg-surface px-4 text-sm font-semibold text-text hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -166,7 +177,7 @@ export function BetBoard({ lotteryId, draw, contest }: BetBoardProps) {
         aria-label="Seu jogo"
         aria-live="polite"
         aria-atomic="true"
-        className={`volante-theme theme-mega-sena h-fit rounded-2xl border border-border bg-surface p-4 lg:sticky lg:top-4`}
+        className={`volante-theme theme-${themeToken} h-fit rounded-2xl border border-border bg-surface p-4 lg:sticky lg:top-4`}
       >
         <h2 className="text-xl font-extrabold tracking-tight">Seu jogo</h2>
         <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Dezenas marcadas">
@@ -186,21 +197,21 @@ export function BetBoard({ lotteryId, draw, contest }: BetBoardProps) {
           )}
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <div className="rounded-xl bg-surface-muted p-2.5">
-            <small className="block text-xs text-text-muted">Dezenas marcadas</small>
+          <div className="rounded-xl bg-accent-soft p-2.5">
+            <small className="block text-xs text-text">Dezenas marcadas</small>
             <b className="text-xl font-extrabold tabular-nums">{selected.length}</b>
           </div>
-          <div className="rounded-xl bg-surface-muted p-2.5">
-            <small className="block text-xs text-text-muted">Valor da aposta</small>
+          <div className="rounded-xl bg-accent-soft p-2.5">
+            <small className="block text-xs text-text">Valor da aposta</small>
             <b className="text-xl font-extrabold tabular-nums">
               {pronto ? formatBRLFromCents(preco) : '—'}
             </b>
           </div>
-        </div>{' '}
+        </div>
         <p
           className={[
             'mt-3 rounded-xl p-2.5 text-sm',
-            status.ok ? 'bg-success/10 text-success' : 'border border-border text-text-muted',
+            status.ok ? 'bg-accent text-accent-ink' : 'border border-border text-text-muted',
           ].join(' ')}
         >
           {status.texto}
@@ -232,7 +243,12 @@ export function BetBoard({ lotteryId, draw, contest }: BetBoardProps) {
 
       {outcome && (
         <div id="resultado-conferencia" className="lg:col-span-2">
-          <CheckerResult outcome={outcome} draw={draw} />
+          <CheckerResult
+            outcome={outcome}
+            draw={draw}
+            lotteryName={lotteryName}
+            themeToken={themeToken}
+          />
         </div>
       )}
     </div>

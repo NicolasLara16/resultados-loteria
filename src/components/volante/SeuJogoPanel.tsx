@@ -2,10 +2,10 @@
 
 import { formatBRLFromCents } from '@/components/lottery/format';
 import { jogosEquivalentes, precoEmCentavos } from './precificar';
-import type { VolanteModalityConfig } from './config';
+import type { VolanteScaffoldConfig } from './config';
 
 export interface SeuJogoPanelProps {
-  config: VolanteModalityConfig;
+  config: VolanteScaffoldConfig;
   selected: readonly number[];
   trevos?: number;
   onClear: () => void;
@@ -73,11 +73,11 @@ export function SeuJogoPanel({
 
       <div className="mt-3 grid grid-cols-2 gap-2">
         <div className="rounded-xl bg-accent-soft p-2.5">
-          <small className="block text-xs text-text-muted">Dezenas marcadas</small>
+          <small className="block text-xs text-text">Dezenas marcadas</small>
           <b className="text-xl font-extrabold tabular-nums">{selected.length}</b>
         </div>
         <div className="rounded-xl bg-accent-soft p-2.5">
-          <small className="block text-xs text-text-muted">Valor da aposta</small>
+          <small className="block text-xs text-text">Valor da aposta</small>
           <b className="text-xl font-extrabold tabular-nums">
             {valido ? formatBRLFromCents(preco) : '—'}
           </b>

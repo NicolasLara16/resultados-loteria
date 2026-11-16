@@ -21,6 +21,8 @@ export interface NumberGridProps {
   limitReached?: boolean;
   /** Colunas da grade (docs/11 §7: 10 colunas mesmo no mobile). */
   cols?: number;
+  /** Sufixo do token de cor da modalidade (docs/15 §8.1: nunca hardcode). */
+  themeToken?: string;
 }
 
 /**
@@ -38,6 +40,7 @@ export function NumberGrid({
   disabled = false,
   limitReached = false,
   cols = 10,
+  themeToken = 'mega-sena',
 }: NumberGridProps) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -72,7 +75,7 @@ export function NumberGrid({
     <div
       role="group"
       aria-label={`Volante de dezenas de ${universe.min} a ${universe.max}`}
-      className={`volante-theme theme-mega-sena volante-grid-${cols} group grid gap-1.5 ${disabled ? 'opacity-60' : ''}`}
+      className={`volante-theme theme-${themeToken} volante-grid-${cols} group grid gap-1 sm:gap-1.5 ${disabled ? 'opacity-60' : ''}`}
     >
       {dezenas.map((n, i) => (
         <VolanteCell

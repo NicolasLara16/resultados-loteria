@@ -32,16 +32,18 @@ async function expectDocumentoNovo(page: Page, url: string) {
 }
 
 test.describe('Isolamento D21: conferidor sempre em documento novo', () => {
-  for (const destino of ['/conferir', '/mega-sena/conferir']) {
+  const ROTAS: readonly { destino: string; menu: string | null }[] = [
+    { destino: '/conferir', menu: null },
+    { destino: '/mega-sena/conferir', menu: 'Mega-Sena' },
+    { destino: '/quina/conferir', menu: 'Quina' },
+  ];
+  for (const { destino, menu } of ROTAS) {
     test(`entrada por CTA na home → ${destino} (documento novo)`, async ({ page }) => {
       await page.goto('/');
       await marcarDocumento(page);
-      // CTA da home: <a href> nativo (Button), nunca next/link.
-      const cta = page
-        .locator('main a', {
-          hasText: destino === '/conferir' ? 'Conferir apostas' : 'Conferir Mega-Sena',
-        })
-        .first();
+      // CTA da home: <a href> nativo, selecionado pelo href (a home agora
+      // tem um CTA por modalidade habilitada, gerado por listEnabled()).
+      const cta = page.locator(`main a[href="${destino}"]`).first();
       await Promise.all([page.waitForURL(destino), cta.click()]);
       await expectDocumentoNovo(page, `http://127.0.0.1:3000${destino}`);
     });
@@ -49,12 +51,12 @@ test.describe('Isolamento D21: conferidor sempre em documento novo', () => {
     test(`entrada pelo menu do header → ${destino} (documento novo)`, async ({ page }) => {
       await page.goto('/');
       await marcarDocumento(page);
-      const menu = page.locator('nav[aria-label="Navegação principal"]');
-      if (destino === '/mega-sena/conferir') {
+      const nav = page.locator('nav[aria-label="Navegação principal"]');
+      if (menu !== null) {
         // O menu leva à hub informativa; dali o CTA cruza para o conferidor.
         await Promise.all([
-          page.waitForURL('/mega-sena'),
-          menu.locator('a', { hasText: 'Mega-Sena' }).click(),
+          page.waitForURL(`/${destino.split('/')[1]}`),
+          nav.locator('a', { hasText: menu }).click(),
         ]);
         await marcarDocumento(page);
         const cta = page.locator('main a', { hasText: 'Conferir apostas da' }).first();
@@ -62,7 +64,7 @@ test.describe('Isolamento D21: conferidor sempre em documento novo', () => {
       } else {
         await Promise.all([
           page.waitForURL(destino),
-          menu.locator('a', { hasText: 'Conferir apostas' }).click(),
+          nav.locator('a', { hasText: 'Conferir apostas' }).click(),
         ]);
       }
       await expectDocumentoNovo(page, `http://127.0.0.1:3000${destino}`);
@@ -128,7 +130,7 @@ test.describe('Isolamento D21: conferidor sempre em documento novo', () => {
 });
 
 test.describe('Privacidade de rede no conferidor (D3/D21)', () => {
-  for (const destino of ['/conferir', '/mega-sena/conferir']) {
+  for (const destino of ['/conferir', '/mega-sena/conferir', '/quina/conferir']) {
     test(`nenhum terceiro carrega em ${destino}`, async ({ page }) => {
       const hosts = new Set<string>();
       page.on('request', (req) => {

@@ -5,8 +5,11 @@ export interface BallProps {
   number: number;
   /** Variação de tamanho (docs/02 §4.4 / docs/10 §3.1). */
   size?: 'sm' | 'md' | 'lg';
-  /** Identificador canônico da loteria para estilização (default: 'megasena'). */
+  /** Identificador canônico da loteria (legado; use `themeToken`). */
   lottery?: 'megasena';
+  /** Sufixo do token de cor da modalidade (docs/15 §8.4: `volante-theme
+   * theme-${themeToken}`) — NUNCA um slug fixo na UI genérica. */
+  themeToken?: string;
   /** Destaca a bola como acerto da aposta (docs/10 §3.1). */
   hit?: boolean;
   /** Ordem física de extração do globo (opcional; exibida como marcador). */
@@ -29,19 +32,21 @@ export function Ball({
   number,
   size = 'md',
   lottery = 'megasena',
+  themeToken = 'mega-sena',
   hit = false,
   orderIndex,
   className = '',
 }: BallProps) {
-  void lottery; // reservado para identidade por modalidade (token por loteria)
+  void lottery; // legado: a identidade por modalidade é `themeToken`
   const classes = [
     'relative inline-flex shrink-0 items-center justify-center rounded-full font-bold tabular-nums',
+    // O par accent/accent-ink vem do .theme-<slug> (docs/15 §8.4 item 2):
+    // nenhuma bola fica presa ao verde da Mega-Sena nas páginas genéricas.
+    `volante-theme theme-${themeToken}`,
     SIZES[size],
     hit
       ? 'animate-pulse-once bg-success text-on-success ring-2 ring-success ring-offset-2 ring-offset-bg'
-      : // bg-action (verde escurecido AA): branco sobre a cor de marca pura
-        // (#059669) tem ~3,8:1 e reprova no axe (docs/02 §4.2 superestimou).
-        'bg-action text-on-action',
+      : 'bg-accent text-accent-ink',
     className,
   ]
     .filter(Boolean)

@@ -14,16 +14,19 @@ import type { LotteryModule } from '../types';
 import { getById, getLottery, hasDataBlock, listAll, listEnabled, listWithData } from '../registry';
 
 describe('registry (C0: metadados de rota/tema)', () => {
-  it('listEnabled devolve apenas a Mega-Sena (única habilitada no C0)', () => {
+  it('listEnabled devolve Mega-Sena + Quina (PR D34 de habilitação)', () => {
     const enabled = listEnabled();
-    expect(enabled.map((m) => m.id)).toEqual(['megasena']);
+    expect(enabled.map((m) => m.id)).toEqual(['megasena', 'quina']);
     expect(enabled[0]?.slug).toBe('mega-sena');
     expect(enabled[0]?.name).toBe('Mega-Sena');
     expect(enabled[0]?.theme.token).toBe('lottery-mega-sena');
     expect(enabled[0]?.seo.title).toBe('Mega-Sena');
+    expect(enabled[1]?.slug).toBe('quina');
+    expect(enabled[1]?.name).toBe('Quina');
+    expect(enabled[1]?.theme.token).toBe('lottery-quina');
   });
 
-  it('Ciclo 3.1-B: Mega, Lotofácil e Quina têm bloco de dados; Lotomania só rules (todas enabled: false)', () => {
+  it('Ciclo 3.1: Mega, Lotofácil e Quina têm bloco de dados; Lotomania só rules (só a Quina habilitada neste PR)', () => {
     const comBloco = new Set(['megasena', 'lotofacil', 'quina']);
     for (const lottery of listAll()) {
       expect(lottery.rules).toBeDefined();
@@ -42,7 +45,7 @@ describe('registry (C0: metadados de rota/tema)', () => {
     }
     expect(listWithData().map((m) => m.id)).toEqual(['megasena', 'lotofacil', 'quina']);
     expect(getById('lotofacil')?.enabled).toBe(false);
-    expect(getById('quina')?.enabled).toBe(false);
+    expect(getById('quina')?.enabled).toBe(true);
   });
 
   it('Ciclo 3.1-A: as 3 novas são configuradas pelo docs/12 §2.2', () => {
@@ -121,7 +124,7 @@ describe('registry (C0: metadados de rota/tema)', () => {
     // Ciclo 3.1-A: módulos DESABILITADOS também são encontráveis por getById
     // (uso interno: API/CLI filtram por `enabled`), mas NUNCA por getLottery:
     expect(getById('lotofacil')?.enabled).toBe(false);
-    expect(getById('quina')?.enabled).toBe(false);
+    expect(getById('quina')?.enabled).toBe(true); // habilitada no PR de front
     expect(getById('lotomania')?.enabled).toBe(false);
     expect(getById('mega-sena')).toBeUndefined(); // id ≠ slug
     expect(getById('lotofácil')).toBeUndefined(); // sem normalização
@@ -130,7 +133,8 @@ describe('registry (C0: metadados de rota/tema)', () => {
   it('modalidade não habilitada ou inexistente devolve undefined', () => {
     expect(getLottery('lotofacil')).toBeUndefined();
     expect(getLottery('lotofácil')).toBeUndefined();
-    expect(getLottery('quina')).toBeUndefined();
+    expect(getLottery('lotomania')).toBeUndefined(); // próximo PR (D34)
+    expect(getLottery('quina')?.id).toBe('quina'); // habilitada neste PR
     expect(getLottery('')).toBeUndefined();
   });
 

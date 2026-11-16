@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { dezenasDoVolante, VOLANTE_MODALIDADES } from '../config';
+import { dezenasDoVolante, eScaffold, getApresentacaoById, VOLANTE_MODALIDADES } from '../config';
 import { jogosEquivalentes, precoEmCentavos } from '../precificar';
 
-describe('config estrutural do volante (docs/11 §3.1 + docs/12 §2.2)', () => {
+/** Andaime das modalidades ainda sem `rules` no cliente (D42). */
+function scaffold(id: string) {
+  const cfg = getApresentacaoById(id);
+  if (!cfg || !eScaffold(cfg)) throw new Error(`${id} não tem andaime de regras`);
+  return cfg;
+}
+
+describe('config estrutural do volante (docs/11 §3.1 + docs/12 §2.2 + D42)', () => {
   it('tem as 8 modalidades do docs/11, na ordem do seletor', () => {
     expect(VOLANTE_MODALIDADES.map((m) => m.id)).toEqual([
       'megasena',
@@ -17,33 +24,52 @@ describe('config estrutural do volante (docs/11 §3.1 + docs/12 §2.2)', () => {
     ]);
   });
 
-  it('preços vêm da tabela versionada (centavos, validFrom e sourceUrl oficial)', () => {
-    const porId = new Map(VOLANTE_MODALIDADES.map((m) => [m.id, m]));
-    expect(porId.get('megasena')?.price).toEqual({
-      baseCents: 600,
-      validFrom: '2026-11-12',
-      sourceUrl: 'https://loterias.caixa.gov.br/wps/portal/loterias/landing/megasena',
+  it('D42: a Quina é SÓ apresentação — regras vêm do rules.ts', () => {
+    const quina = getApresentacaoById('quina')!;
+    expect(quina).toEqual({
+      id: 'quina',
+      slug: 'quina',
+      name: 'Quina',
+      resumo: '5 a 15 dezenas de 01 a 80',
+      grid: { rows: 8, cols: 10 },
+      theme: { token: 'quina' },
     });
-    expect(porId.get('lotofacil')?.price.baseCents).toBe(350);
-    expect(porId.get('quina')?.price.baseCents).toBe(300);
-    expect(porId.get('lotomania')?.price.baseCents).toBe(300);
-    expect(porId.get('duplasena')?.price.baseCents).toBe(300);
-    expect(porId.get('timemania')?.price.baseCents).toBe(350);
-    expect(porId.get('diadesorte')?.price.baseCents).toBe(250);
-    expect(porId.get('maismilionaria')?.price.baseCents).toBe(600);
-    for (const m of VOLANTE_MODALIDADES) {
-      expect(m.price.validFrom).toBe('2026-11-12');
-      expect(m.price.sourceUrl).toContain('loterias.caixa.gov.br');
-    }
+    expect(quina).not.toHaveProperty('universe');
+    expect(quina).not.toHaveProperty('pick');
+    expect(quina).not.toHaveProperty('gameSize');
+    expect(quina).not.toHaveProperty('price');
+    expect(eScaffold(quina)).toBe(false);
   });
 
-  it('geometria e faixas batem com o docs/11 §3.1', () => {
-    const porId = new Map(VOLANTE_MODALIDADES.map((m) => [m.id, m]));
-    expect(porId.get('lotofacil')?.grid).toEqual({ rows: 5, cols: 5 });
-    expect(porId.get('quina')?.grid).toEqual({ rows: 8, cols: 10 });
-    expect(porId.get('lotomania')?.pick).toEqual({ min: 50, max: 50 });
-    expect(porId.get('timemania')?.pick).toEqual({ min: 10, max: 10 });
-    expect(porId.get('maismilionaria')?.extra).toEqual({
+  it('preços do ANDAIME vêm da tabela versionada (centavos, validFrom e sourceUrl)', () => {
+    for (const id of [
+      'megasena',
+      'lotofacil',
+      'lotomania',
+      'duplasena',
+      'timemania',
+      'diadesorte',
+      'maismilionaria',
+    ]) {
+      const cfg = scaffold(id);
+      expect(cfg.price.validFrom).toBe('2026-11-12');
+      expect(cfg.price.sourceUrl).toContain('loterias.caixa.gov.br');
+    }
+    expect(scaffold('megasena').price.baseCents).toBe(600);
+    expect(scaffold('lotofacil').price.baseCents).toBe(350);
+    expect(scaffold('lotomania').price.baseCents).toBe(300);
+    expect(scaffold('duplasena').price.baseCents).toBe(300);
+    expect(scaffold('timemania').price.baseCents).toBe(350);
+    expect(scaffold('diadesorte').price.baseCents).toBe(250);
+    expect(scaffold('maismilionaria').price.baseCents).toBe(600);
+  });
+
+  it('geometria e faixas do andaime batem com o docs/11 §3.1', () => {
+    expect(scaffold('lotofacil').grid).toEqual({ rows: 5, cols: 5 });
+    expect(getApresentacaoById('quina')?.grid).toEqual({ rows: 8, cols: 10 });
+    expect(scaffold('lotomania').pick).toEqual({ min: 50, max: 50 });
+    expect(scaffold('timemania').pick).toEqual({ min: 10, max: 10 });
+    expect(scaffold('maismilionaria').extra).toEqual({
       kind: 'trevos',
       min: 2,
       max: 6,
@@ -53,8 +79,7 @@ describe('config estrutural do volante (docs/11 §3.1 + docs/12 §2.2)', () => {
   });
 
   it('Timemania está BLOQUEADA (F7/P15): sem lista de times inventada', () => {
-    const timemania = VOLANTE_MODALIDADES.find((m) => m.id === 'timemania');
-    expect(timemania?.blocked?.reason).toBeTruthy();
+    expect(getApresentacaoById('timemania')?.blocked?.reason).toBeTruthy();
   });
 
   it('a identidade cromática é por TOKEN CSS, nunca hex (parecer B4)', () => {
@@ -64,9 +89,10 @@ describe('config estrutural do volante (docs/11 §3.1 + docs/12 §2.2)', () => {
     }
   });
 
-  it('as 7 não bloqueadas têm config completa (universe/grid/pick/price/theme)', () => {
+  it('as modalidades com andaime têm config completa (universe/grid/pick/price/theme)', () => {
     for (const m of VOLANTE_MODALIDADES) {
       if (m.blocked) continue;
+      if (!eScaffold(m)) continue; // Quina: fonte única = rules
       expect(m.universe.max).toBeGreaterThan(m.universe.min);
       expect(m.grid.cols).toBeGreaterThanOrEqual(5);
       expect(m.pick.min).toBeGreaterThan(0);
@@ -75,22 +101,18 @@ describe('config estrutural do volante (docs/11 §3.1 + docs/12 §2.2)', () => {
     }
   });
 
-  it('dezenasDoVolante: Lotomania põe o 00 no FIM (apresentação, docs/12 §2.5)', () => {
-    const lotomania = VOLANTE_MODALIDADES.find((m) => m.id === 'lotomania');
-    const dezenas = dezenasDoVolante(lotomania!);
+  it('dezenasDoVolante(universe): Lotomania põe o 00 no FIM (apresentação)', () => {
+    const dezenas = dezenasDoVolante(scaffold('lotomania').universe);
     expect(dezenas).toHaveLength(100);
     expect(dezenas[0]).toBe(1);
     expect(dezenas.at(-1)).toBe(0);
-    const mega = VOLANTE_MODALIDADES.find((m) => m.id === 'megasena');
-    expect(dezenasDoVolante(mega!).at(0)).toBe(1);
+    expect(dezenasDoVolante(scaffold('megasena').universe).at(0)).toBe(1);
   });
 });
 
 describe('precificar PROVISÓRIO (docs/11 §4.1; substituído pelo countGames do N2)', () => {
-  const porId = new Map(VOLANTE_MODALIDADES.map((m) => [m.id, m]));
-
   it('Mega: C(7,6)=7 jogos; 10 dezenas = 210 jogos × 600 centavos', () => {
-    const mega = porId.get('megasena')!;
+    const mega = scaffold('megasena');
     expect(
       jogosEquivalentes(
         mega,
@@ -112,7 +134,7 @@ describe('precificar PROVISÓRIO (docs/11 §4.1; substituído pelo countGames do
   });
 
   it('Lotofácil: C(16,15)=16 jogos × 350 centavos', () => {
-    const lotofacil = porId.get('lotofacil')!;
+    const lotofacil = scaffold('lotofacil');
     expect(
       jogosEquivalentes(
         lotofacil,
@@ -128,22 +150,22 @@ describe('precificar PROVISÓRIO (docs/11 §4.1; substituído pelo countGames do
   });
 
   it('Lotomania e Timemania: preço fixo (1 jogo) na quantidade fixa', () => {
-    const lotomania = porId.get('lotomania')!;
+    const lotomania = scaffold('lotomania');
     const cinquenta = Array.from({ length: 50 }, (_, i) => i);
     expect(jogosEquivalentes(lotomania, cinquenta)).toBe(1);
     expect(precoEmCentavos(lotomania, cinquenta)).toBe(300);
   });
 
-  it('+Milionária: C(n,6) × C(t,2) (7 dezenas + 3 trevos = 21 jogos = R$ 126,00)', () => {
-    const mais = porId.get('maismilionaria')!;
+  it('+Milionária: C(n,6) × C(t,2) (7 dezenas + 3 trevos = 21 jogos)', () => {
+    const mais = scaffold('maismilionaria');
     const sete = Array.from({ length: 7 }, (_, i) => i + 1);
     expect(jogosEquivalentes(mais, sete, 3)).toBe(21);
     expect(precoEmCentavos(mais, sete, 3)).toBe(21 * 600);
     expect(jogosEquivalentes(mais, sete, 2)).toBe(7);
   });
 
-  it('incompleto ou fora da faixa: 0 jogos e 0 preço (UI exibe estado incompleto)', () => {
-    const mega = porId.get('megasena')!;
+  it('incompleto ou fora da faixa: 0 jogos e 0 preço', () => {
+    const mega = scaffold('megasena');
     expect(jogosEquivalentes(mega, [1, 2, 3])).toBe(0);
     expect(precoEmCentavos(mega, [1, 2, 3])).toBe(0);
     expect(
@@ -152,8 +174,7 @@ describe('precificar PROVISÓRIO (docs/11 §4.1; substituído pelo countGames do
         Array.from({ length: 21 }, (_, i) => i + 1),
       ),
     ).toBe(0);
-    const mais = porId.get('maismilionaria')!;
-    // trevos insuficientes (1 < 2): nenhum jogo é cobrado (docs/12 §9.1).
+    const mais = scaffold('maismilionaria');
     expect(
       jogosEquivalentes(
         mais,

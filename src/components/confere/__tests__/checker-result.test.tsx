@@ -131,4 +131,39 @@ describe('CheckerResult (docs/10 §3.6, D9/D14/D20)', () => {
       'Aposta de 7 jogo(s) simples equivalente(s)',
     );
   });
+
+  it('nome e tema vêm da apresentação (docs/15 §8.1 item 4, sem fallback Mega)', () => {
+    const html = limpar(
+      renderToStaticMarkup(
+        <CheckerResult
+          outcome={fixtureOutcome({
+            hits: 5,
+            matchedNumbers: [3, 17, 28, 41, 52],
+            wins: [
+              {
+                tier: 1,
+                kind: 'hits',
+                hits: 5,
+                label: 'Quina',
+                count: 1,
+                unitPrizeCents: 1_000,
+              },
+            ],
+            estimatedTotalCents: 1_000,
+          })}
+          draw={{ ...FIXTURE_DRAW, lottery: 'quina' }}
+          lotteryName="Quina"
+          themeToken="quina"
+        />,
+      ),
+    );
+    expect(html).toContain('da Quina.');
+    expect(html).toContain('theme-quina');
+    expect(html).not.toContain('Mega-Sena');
+  });
 });
+
+/** React SSR insere <!-- --> entre nós de texto adjacentes. */
+function limpar(html: string): string {
+  return html.replace(/<!--[\s\S]*?-->/g, '');
+}

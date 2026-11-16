@@ -4,11 +4,12 @@ import { notFound } from 'next/navigation';
 
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
+import { StaleBanner } from '@/components/lottery/StaleBanner';
 import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
 import { BetBoard } from '@/components/confere/BetBoard';
 import { GameSelector } from '@/components/volante/GameSelector';
 import { VolanteBoard } from '@/components/volante/VolanteBoard';
-import { VOLANTE_MODALIDADES } from '@/components/volante/config';
+import { VOLANTE_MODALIDADES, eScaffold } from '@/components/volante/config';
 import { getLottery, listEnabled } from '@/lotteries/core/registry';
 import { getDrawService } from '@/lib/ui/draw-service';
 
@@ -33,10 +34,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
  * Dinâmico com CSP nonce (D21/D4); o concurso chega no payload SSR e a aposta
  * NUNCA sai do navegador. `?concurso=N` é público (D3).
  *
- * Parecer B1: o seletor entre modalidades é feita de LINKS `<a href>` (não há
- * troca no cliente) e cada página recebe o concurso da PRÓPRIA modalidade.
- * Modalidades com `rules` (Fase C) usam o BetBoard; as demais usam o volante
- * estrutural (andaime N6) com conferência desabilitada até N2/N4.
+ * Estados (docs/15 §8.4 item 5 / D28): `ok`/`parcial` → volante ativo;
+ * `stale` → StaleBanner acima do BetBoard; `unavailable` → aviso sem volante;
+ * `not-found` (concurso inexistente na janela) → aviso claro com link para o
+ * último concurso disponível (nunca área vazia sob o selo de privacidade).
  */
 export default async function ConferirLoteriaPage({ params, searchParams }: PageProps) {
   await connection();
@@ -92,13 +93,38 @@ export default async function ConferirLoteriaPage({ params, searchParams }: Page
         </div>
       )}
 
+      {rules && drawState?.state === 'not-found' && (
+        <Card className="mt-6">
+          <h2 className="text-lg font-semibold">Concurso não encontrado</h2>
+          <p className="mt-2 text-sm text-text-muted">
+            O concurso {concurso} não está disponível na janela recente de {lottery.name}. Escolha
+            outro concurso ou confira o último resultado homologado.
+          </p>
+          {/* D21: cruza root layout — documento completo, nunca next/link. */}
+          <p className="mt-3">
+            <a href={`/${lottery.slug}/conferir`} className="underline-offset-2 hover:underline">
+              Conferir o último concurso disponível
+            </a>
+          </p>
+        </Card>
+      )}
+
       {rules && (drawState?.state === 'ok' || drawState?.state === 'stale') && (
         <div className="mt-6">
+          {drawState.state === 'stale' && (
+            <div className="mb-4">
+              <StaleBanner
+                reason={drawState.reason}
+                drawDate={drawState.data.drawDate}
+                expectedContest={drawState.expectedContest}
+              />
+            </div>
+          )}
           <BetBoard lotteryId={lottery.id} draw={drawState.data} contest={drawState.data.contest} />
         </div>
       )}
 
-      {!rules && volanteConfig && (
+      {!rules && volanteConfig && eScaffold(volanteConfig) && (
         <div className="mt-6">
           <VolanteBoard config={volanteConfig} />
         </div>

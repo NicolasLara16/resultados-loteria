@@ -7,10 +7,10 @@ import { ExtrasSelector } from './ExtrasSelector';
 import { SeuJogoPanel } from './SeuJogoPanel';
 import { VolanteCard } from './VolanteCard';
 import { VolanteGrid } from './VolanteGrid';
-import { type VolanteModalityConfig } from './config';
+import { type VolanteScaffoldConfig } from './config';
 
 export interface VolanteBoardProps {
-  config: VolanteModalityConfig;
+  config: VolanteScaffoldConfig;
 }
 
 /** randomInt sem viés via crypto.getRandomValues (parecer B5; nunca Math.random). */
