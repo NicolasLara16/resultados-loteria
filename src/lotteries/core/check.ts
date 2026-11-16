@@ -254,6 +254,17 @@ export function checkNumericBet(bet: Bet, draw: DrawResult, rules: LotteryRules)
     throw new RangeError(`check(): aposta inválida (${verdict.errors.length} erro(s)): ${first}`);
   }
 
+  // Falha fechada: concurso sem o número esperado de dezenas sorteadas (ex.:
+  // `numbers: []`) nunca vira "0 acertos" silencioso.
+  if (
+    draw.numbers.length !== rules.drawSize ||
+    (draw.secondNumbers !== undefined && draw.secondNumbers.length !== rules.drawSize)
+  ) {
+    throw new RangeError(
+      `check(): concurso ${draw.contest} sem ${rules.drawSize} dezenas sorteadas (falha fechada)`,
+    );
+  }
+
   const emApuracao = draw.status === 'parcial';
   const games = countGames(bet, rules);
   const g = rules.pick.min;
@@ -436,20 +447,40 @@ export function surpresinha(
   rules: LotteryRules,
   randomInt: (min: number, max: number) => number,
 ): Bet {
-  const picked = new Set<number>();
-  while (picked.size < rules.pick.min) {
-    picked.add(randomInt(rules.universe.min, rules.universe.max));
-  }
-  const bet: Bet = { numbers: [...picked].sort((a, b) => a - b) };
+  // Guarda contra RNG defeituoso: valor fora do universo (ou não inteiro)
+  // rejeita na hora; RNG que repete indefinidamente esgota o limite de
+  // tentativas. Sem isso, `while (size < n)` pendurava para sempre (travou a
+  // rodada de cobertura de 13/11 com `() => 999`).
+  const draw = (min: number, max: number): number => {
+    const value = randomInt(min, max);
+    if (!Number.isInteger(value) || value < min || value > max) {
+      throw new RangeError(`surpresinha: RNG devolveu ${String(value)} fora de ${min}–${max}`);
+    }
+    return value;
+  };
+  const fillDistinct = (count: number, min: number, max: number): number[] => {
+    const set = new Set<number>();
+    const maxAttempts = 1000 * Math.max(1, count);
+    for (let attempt = 0; set.size < count; attempt += 1) {
+      if (attempt >= maxAttempts) {
+        throw new RangeError('surpresinha: RNG não gerou valores distintos suficientes');
+      }
+      set.add(draw(min, max));
+    }
+    return [...set].sort((a, b) => a - b);
+  };
+  const bet: Bet = {
+    numbers: fillDistinct(rules.pick.min, rules.universe.min, rules.universe.max),
+  };
   if (rules.extra !== undefined) {
     if (rules.extra.kind === 'trevos') {
-      const trevos = new Set<number>();
-      while (trevos.size < rules.extra.min) {
-        trevos.add(randomInt(rules.extra.universe.min, rules.extra.universe.max));
-      }
-      bet.trevos = [...trevos].sort((a, b) => a - b);
+      bet.trevos = fillDistinct(
+        rules.extra.min,
+        rules.extra.universe.min,
+        rules.extra.universe.max,
+      );
     } else {
-      bet.extra = randomInt(rules.extra.universe.min, rules.extra.universe.max);
+      bet.extra = draw(rules.extra.universe.min, rules.extra.universe.max);
     }
   }
   const verdict = validateNumericBet(bet, rules);

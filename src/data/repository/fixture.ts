@@ -13,7 +13,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { Draw, LotteryId } from '../../lotteries/core/types';
-import { adaptCaixaMegaSena } from '../../lotteries/megasena/adapter';
+import { getById } from '../../lotteries/core/registry';
 import { createDrawService, type DrawServiceOptions } from '../service';
 import type { DrawRepository, DrawService, SnapshotManifest } from '../types';
 
@@ -32,7 +32,12 @@ export const DEFAULT_FIXTURES_DIR = join(process.cwd(), 'tests', 'fixtures', 'me
  */
 export async function loadFixtureDraws(
   fixturesDir: string = DEFAULT_FIXTURES_DIR,
+  lottery: LotteryId = 'megasena',
 ): Promise<Draw[]> {
+  const lotteryModule = getById(lottery);
+  if (!lotteryModule?.adapt) {
+    throw new Error(`loadFixtureDraws: modalidade sem adapter registrado (${lottery})`);
+  }
   const names = await readdir(fixturesDir);
   const draws: Draw[] = [];
   for (const name of names) {
@@ -47,7 +52,7 @@ export async function loadFixtureDraws(
     const meta = JSON.parse(
       await readFile(join(fixturesDir, name.replace(/\.json$/, '.meta.json')), 'utf8'),
     ) as FixtureMeta;
-    const draw = adaptCaixaMegaSena(JSON.parse(body) as unknown, {
+    const draw = lotteryModule.adapt(JSON.parse(body) as unknown, {
       kind: 'caixa-oficial',
       url: meta.url,
       fetchedAt: meta.fetchedAt,
@@ -61,17 +66,19 @@ export async function loadFixtureDraws(
 
 /** `DrawRepository` sobre as fixtures (mesma interface do repositório real). */
 export function createFixtureRepository(
-  fixturesDir: string = DEFAULT_FIXTURES_DIR,
+  fixturesDir?: string,
 ): DrawRepository & { dataDir: string } {
+  const defaultDir = fixturesDir ?? DEFAULT_FIXTURES_DIR;
   return {
-    dataDir: fixturesDir,
+    dataDir: defaultDir,
     async read(lottery: LotteryId) {
-      // Só a Mega-Sena tem fixtures na Fase 02 (falha fechada para o resto).
-      if (lottery !== 'megasena') {
+      const lotteryModule = getById(lottery);
+      if (!lotteryModule?.adapt) {
         return { ok: false as const, reason: 'snapshot-missing' as const };
       }
+      const dir = fixturesDir ?? join(process.cwd(), 'tests', 'fixtures', lottery);
       try {
-        const draws = await loadFixtureDraws(fixturesDir);
+        const draws = await loadFixtureDraws(dir, lottery);
         if (draws.length === 0) {
           return { ok: false as const, reason: 'snapshot-missing' as const };
         }

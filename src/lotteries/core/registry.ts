@@ -68,3 +68,21 @@ export function getLottery(slug: string): LotteryModule | undefined {
 export function getById(id: string): LotteryModule | undefined {
   return MODULES.find((module) => module.id === id);
 }
+
+/** Verifica se o módulo tem o bloco de dados completo (D32 / R4). */
+export function hasDataBlock(module: LotteryModule): boolean {
+  return Boolean(
+    module.rules &&
+    module.schema &&
+    module.adapt &&
+    module.adaptCommunity &&
+    module.drawSchema &&
+    module.snapshotSchema &&
+    module.assertConsistency,
+  );
+}
+
+/** Modalidades registradas com bloco de dados completo (usado pela CLI/ingestão). */
+export function listWithData(): LotteryModule[] {
+  return MODULES.filter(hasDataBlock);
+}

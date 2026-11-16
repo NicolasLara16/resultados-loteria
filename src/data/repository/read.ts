@@ -17,8 +17,9 @@ import { join } from 'node:path';
 import { z } from 'zod';
 
 import type { Draw, LotteryId } from '../../lotteries/core/types';
-import { assertContestDateOrder, assertDrawConsistency } from '../../lotteries/megasena/adapter';
-import { DrawSnapshotSchema, toDomainDraw } from '../../lotteries/megasena/schema';
+import { assertContestDateOrder } from '../../lotteries/core/adapt-common';
+import { toDomainDraw, type ParsedDrawShape } from '../../lotteries/core/caixa-schema';
+import { getById } from '../../lotteries/core/registry';
 import type { SnapshotManifest } from '../types';
 import type { DrawRepository, UnavailableReason } from '../types';
 
@@ -75,15 +76,15 @@ export function createDrawRepository(dataDir: string): DrawRepository & { dataDi
 
 /** Lê e verifica o snapshot de UMA modalidade. Falha fechada (D23). */
 export async function readSnapshot(dataDir: string, lottery: LotteryId): Promise<ReadOutcome> {
+  const lotteryModule = getById(lottery);
+  if (!lotteryModule?.snapshotSchema || !lotteryModule.assertConsistency) {
+    return { ok: false, reason: 'snapshot-missing' };
+  }
+
   const dir = join(dataDir, lottery);
   let drawsRaw: string;
   let metaRaw: string;
   try {
-    // Fase 02 (C1): só a Mega-Sena tem snapshot; outros ids → snapshot-missing
-    // (falha fechada, sem dado fabricado).
-    if (lottery !== 'megasena') {
-      return { ok: false, reason: 'snapshot-missing' };
-    }
     [drawsRaw, metaRaw] = await Promise.all([
       readFile(join(dir, 'draws.json'), 'utf8'),
       readFile(join(dir, 'meta.json'), 'utf8'),
@@ -110,20 +111,24 @@ export async function readSnapshot(dataDir: string, lottery: LotteryId): Promise
     return { ok: false, reason: 'integrity' };
   }
 
-  let snapshot: ReturnType<typeof DrawSnapshotSchema.parse>;
+  let rawDraws: ParsedDrawShape[];
   try {
-    snapshot = DrawSnapshotSchema.parse(JSON.parse(drawsRaw));
+    const parsedSnapshot = lotteryModule.snapshotSchema.safeParse(JSON.parse(drawsRaw));
+    if (!parsedSnapshot.success) {
+      return { ok: false, reason: 'integrity' };
+    }
+    rawDraws = (parsedSnapshot.data as { draws: ParsedDrawShape[] }).draws;
   } catch {
     return { ok: false, reason: 'integrity' };
   }
 
-  const draws = snapshot.draws.map(toDomainDraw);
-  // Consistência por concurso (D23): o schema sozinho não exige as 3 faixas
+  const draws = rawDraws.map(toDomainDraw);
+  // Consistência por concurso (D23): o schema sozinho não exige as faixas
   // do resultado completo nem a coerência acumulado/special — reaplica aqui.
   const now = new Date().toISOString();
   for (const draw of draws) {
     try {
-      assertDrawConsistency(draw, now);
+      lotteryModule.assertConsistency(draw, now);
     } catch {
       return { ok: false, reason: 'integrity' };
     }

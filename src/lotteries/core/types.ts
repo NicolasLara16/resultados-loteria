@@ -293,7 +293,7 @@ export interface LotteryModule {
   /** Validação do payload oficial antes do adapter (docs/00 §5). */
   schema?: PayloadSchema;
   /** Payload bruto da CAIXA → DrawResult normalizado (D13: ints; D27: datas YYYY-MM-DD, centavos). */
-  adapt?(raw: unknown, source: DrawResult['source']): DrawResult;
+  adapt?(raw: unknown, source: DrawResult['source'], opts?: { nowIso?: string }): DrawResult;
   /** Fallback loteriascaixa-api (formato próprio; docs/12 §3, D32). */
   adaptCommunity?(
     raw: unknown,

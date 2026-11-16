@@ -83,7 +83,7 @@ describe('fixture repository (docs/09 §8)', () => {
 
   it('outra modalidade → snapshot-missing (falha fechada)', async () => {
     const repo = createFixtureRepository();
-    const outcome = await repo.read('quina');
+    const outcome = await repo.read('duplasena');
     expect(outcome).toEqual({ ok: false, reason: 'snapshot-missing' });
   });
 

@@ -26,7 +26,8 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 
 import type { Draw, LotteryId } from '../../lotteries/core/types';
-import { DrawSnapshotSchema, toDomainDraw } from '../../lotteries/megasena/schema';
+import { toDomainDraw, type ParsedDrawShape } from '../../lotteries/core/caixa-schema';
+import { getById } from '../../lotteries/core/registry';
 import { SnapshotManifestSchema } from './read';
 import type { SnapshotManifest } from '../types';
 
@@ -87,9 +88,14 @@ export function readExisting(dataDir: string, lottery: LotteryId): ExistingSnaps
     );
   }
 
+  const lotteryModule = getById(lottery);
+  if (!lotteryModule?.snapshotSchema) {
+    throw new SnapshotCorruptError(`modalidade sem bloco de dados: ${lottery}`);
+  }
+
   let parsedSnapshot;
   try {
-    parsedSnapshot = DrawSnapshotSchema.safeParse(JSON.parse(drawsRaw));
+    parsedSnapshot = lotteryModule.snapshotSchema.safeParse(JSON.parse(drawsRaw));
   } catch (err) {
     throw new SnapshotCorruptError(
       `draws.json malformado em ${lottery}: ${String(err).slice(0, 160)}`,
@@ -117,7 +123,7 @@ export function readExisting(dataDir: string, lottery: LotteryId): ExistingSnaps
     throw new SnapshotCorruptError(`snapshot corrompido em ${lottery} (sha256 divergente)`);
   }
 
-  const draws = parsedSnapshot.data.draws.map(toDomainDraw);
+  const draws = (parsedSnapshot.data as { draws: ParsedDrawShape[] }).draws.map(toDomainDraw);
   if (meta.generator.cli !== '1') {
     throw new SnapshotCorruptError(`manifesto sem generator.cli '1' em ${lottery}`);
   }
@@ -308,7 +314,11 @@ export function writeSnapshot(
   // ANTES de qualquer escrita/rename. Falha aqui NUNCA deixa um draws.json
   // novo publicado com manifesto velho (o que derrubaria a leitura em
   // fail-closed). Antes, draws.json era renomeado antes da validação do meta.
-  const bodyValidated = DrawSnapshotSchema.safeParse(JSON.parse(body));
+  const lotteryModule = getById(lottery);
+  if (!lotteryModule?.snapshotSchema) {
+    throw new SnapshotCorruptError(`modalidade sem bloco de dados: ${lottery}`);
+  }
+  const bodyValidated = lotteryModule.snapshotSchema.safeParse(JSON.parse(body));
   if (!bodyValidated.success) {
     throw new SnapshotCorruptError(`snapshot recusado pelo schema em ${lottery} (falha fechada)`);
   }

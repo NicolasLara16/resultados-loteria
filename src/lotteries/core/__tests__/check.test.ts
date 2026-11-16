@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { Bet, Draw, LotteryRules } from '../types';
+import type { Bet, Draw, LotteryRules, ValidationError } from '../types';
 import {
   betProgress,
   checkNumericBet,
@@ -15,6 +15,12 @@ import {
   surpresinha,
   validateNumericBet,
 } from '../check';
+
+/** Erros da validação (lista vazia quando válida). */
+function validationErrors(bet: Bet, rules: LotteryRules): ValidationError[] {
+  const result = validateNumericBet(bet, rules);
+  return result.valid ? [] : result.errors;
+}
 
 /** Mega (para comparar motor × regras migradas). */
 const megaRules = {
@@ -354,5 +360,200 @@ describe('surpresinha (docs/12 §9.1) — RNG injetado', () => {
     expect(bet.numbers).toHaveLength(6);
     expect(bet.trevos).toHaveLength(2);
     expect(validateNumericBet(bet, maisMilionariaRules).valid).toBe(true);
+  });
+
+  it('extra simples (time/mês): preenche extra e passa no validate; falha se RNG inválido', () => {
+    const teamRules = {
+      ...megaRules,
+      id: 'timemania',
+      name: 'Timemania (sintética)',
+      pick: { min: 10, max: 10 },
+      drawSize: 7,
+      universe: { min: 1, max: 80 },
+      extra: { kind: 'team', min: 1, max: 1, universe: { min: 1, max: 80 } },
+      prizeTiers: [
+        { tier: 1, kind: 'hits', hits: 7, label: '7 acertos' },
+        { tier: 6, kind: 'extra', label: 'Time do Coração' },
+      ],
+    } as unknown as LotteryRules;
+    let next = 0;
+    const randomInt = (min: number, max: number): number => {
+      next += 1;
+      return min + ((next - 1) % (max - min + 1));
+    };
+    const bet = surpresinha(teamRules, randomInt);
+    expect(bet.numbers).toHaveLength(10);
+    expect(bet.extra).toBeGreaterThanOrEqual(1);
+    expect(bet.extra).toBeLessThanOrEqual(80);
+    expect(validateNumericBet(bet, teamRules).valid).toBe(true);
+
+    // Guarda de invariante: RNG devolvendo valor fora do universo dispara RangeError
+    expect(() => surpresinha(megaRules, () => 999)).toThrow(RangeError);
+    // RNG não inteiro rejeita; RNG constante DENTRO do universo não pendura:
+    // esgota o limite de tentativas e lança (regressão do travamento de 13/11).
+    expect(() => surpresinha(megaRules, () => 1.5)).toThrow(RangeError);
+    expect(() => surpresinha(megaRules, () => 7)).toThrow(/distintos suficientes/);
+  });
+});
+
+describe('validateNumericBet e checkNumericBet — extra simples, trevos inválidos e fail-closed', () => {
+  const teamRules = {
+    ...megaRules,
+    id: 'timemania',
+    name: 'Timemania (sintética)',
+    pick: { min: 10, max: 10 },
+    drawSize: 7,
+    universe: { min: 1, max: 80 },
+    extra: { kind: 'team', min: 1, max: 1, universe: { min: 1, max: 80 } },
+    prizeTiers: [
+      { tier: 1, kind: 'hits', hits: 7, label: '7 acertos' },
+      { tier: 6, kind: 'extra', label: 'Time do Coração' },
+    ],
+  } as unknown as LotteryRules;
+
+  const monthRules = {
+    ...megaRules,
+    id: 'diadesorte',
+    name: 'Dia de Sorte (sintética)',
+    pick: { min: 7, max: 7 },
+    drawSize: 7,
+    universe: { min: 1, max: 31 },
+    extra: { kind: 'month', min: 1, max: 1, universe: { min: 1, max: 12 } },
+    prizeTiers: [
+      { tier: 1, kind: 'hits', hits: 7, label: '7 acertos' },
+      { tier: 5, kind: 'extra', label: 'Mês da Sorte' },
+    ],
+  } as unknown as LotteryRules;
+
+  it('rejeita bet.numbers não-array', () => {
+    const res = validateNumericBet({ numbers: 'bad' as unknown as number[] }, megaRules);
+    expect(res.valid).toBe(false);
+    expect(validationErrors({ numbers: 'bad' as unknown as number[] }, megaRules)[0]?.field).toBe(
+      'numbers',
+    );
+  });
+
+  it('valida extra simples (team e month): ausente, fora da faixa e não-inteiro', () => {
+    const baseTeam: Bet = { numbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] };
+    expect(validationErrors(baseTeam, teamRules).map((e) => e.message)).toContain(
+      'Escolha o Time do Coração.',
+    );
+    expect(
+      validationErrors({ ...baseTeam, extra: 0 }, teamRules).some(
+        (e) => e.field === 'extra' && e.message.includes('Time do Coração'),
+      ),
+    ).toBe(true);
+
+    const baseMonth: Bet = { numbers: [1, 2, 3, 4, 5, 6, 7] };
+    expect(validationErrors(baseMonth, monthRules).map((e) => e.message)).toContain(
+      'Escolha o Mês da Sorte.',
+    );
+    expect(
+      validationErrors({ ...baseMonth, extra: 13 }, monthRules).some(
+        (e) => e.field === 'extra' && e.message.includes('Mês da Sorte'),
+      ),
+    ).toBe(true);
+    expect(
+      validationErrors({ ...baseMonth, extra: 1.5 }, monthRules).some((e) => e.field === 'extra'),
+    ).toBe(true);
+  });
+
+  it('valida trevos: ausente, poucos, muitos, fora da faixa e repetidos', () => {
+    const nums = [1, 2, 3, 4, 5, 6];
+    expect(validationErrors({ numbers: nums }, maisMilionariaRules)).toContainEqual({
+      field: 'trevos',
+      message: 'Marque 2 trevos.',
+    });
+    expect(validationErrors({ numbers: nums, trevos: [1] }, maisMilionariaRules)).toContainEqual({
+      field: 'trevos',
+      message: 'A aposta tem 1 trevo; marque pelo menos 2.',
+    });
+    expect(
+      validationErrors({ numbers: nums, trevos: [1, 2, 3, 4, 5, 6, 1] }, maisMilionariaRules),
+    ).toContainEqual({
+      field: 'trevos',
+      message: 'A aposta tem 7 trevos; marque no máximo 6.',
+    });
+    expect(
+      validationErrors({ numbers: nums, trevos: [0, 7] }, maisMilionariaRules).filter(
+        (e) => e.field === 'trevos',
+      ),
+    ).toHaveLength(2);
+    expect(validationErrors({ numbers: nums, trevos: [2, 2] }, maisMilionariaRules)).toContainEqual(
+      {
+        field: 'trevos',
+        message: 'Há trevos repetidos. Remova a duplicata.',
+      },
+    );
+  });
+
+  it('checkNumericBet com extra simples: acerta e erra extra; rateio incompleto falha fechado', () => {
+    const drawTeam: Draw = {
+      ...duplaDraw,
+      lottery: 'timemania',
+      numbers: [1, 2, 3, 4, 5, 6, 7],
+      secondNumbers: undefined,
+      extra: { kind: 'team', id: 10, label: 'Time 10' },
+      prizes: [
+        { tier: 1, description: '7 acertos', winners: 1, prizeCents: 100_000 },
+        { tier: 6, description: 'Time do Coração', winners: 50, prizeCents: 850 },
+      ],
+      status: 'completo',
+    };
+    const hitRes = checkNumericBet(
+      { numbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], extra: 10 },
+      drawTeam,
+      teamRules,
+    );
+    expect(hitRes.hitExtra).toBe(true);
+    expect(hitRes.estimatedTotalCents).toBe(100_850);
+
+    const missRes = checkNumericBet(
+      { numbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], extra: 9 },
+      drawTeam,
+      teamRules,
+    );
+    expect(missRes.hitExtra).toBe(false);
+    expect(missRes.estimatedTotalCents).toBe(100_000);
+
+    // Rateio completo sem a faixa extra → fail-closed (RangeError)
+    const missingExtraPrize: Draw = {
+      ...drawTeam,
+      prizes: [{ tier: 1, description: '7 acertos', winners: 1, prizeCents: 100_000 }],
+    };
+    expect(() =>
+      checkNumericBet(
+        { numbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], extra: 10 },
+        missingExtraPrize,
+        teamRules,
+      ),
+    ).toThrow(RangeError);
+
+    // Rateio completo sem uma faixa de acertos → fail-closed (RangeError)
+    const missingHitsPrize: Draw = {
+      ...drawTeam,
+      prizes: [{ tier: 6, description: 'Time do Coração', winners: 50, prizeCents: 850 }],
+    };
+    expect(() =>
+      checkNumericBet(
+        { numbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], extra: 10 },
+        missingHitsPrize,
+        teamRules,
+      ),
+    ).toThrow(RangeError);
+
+    // Concurso sem dezenas sorteadas → RangeError
+    expect(() =>
+      checkNumericBet({ numbers: [1, 2, 3, 4, 5, 6] }, { ...duplaDraw, numbers: [] }, megaRules),
+    ).toThrow(RangeError);
+  });
+
+  it('betProgress com extra simples (team)', () => {
+    expect(betProgress({ numbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }, teamRules)).toEqual({
+      missingNumbers: 0,
+      missingExtra: 'team',
+      atMax: true,
+      valid: false,
+    });
   });
 });

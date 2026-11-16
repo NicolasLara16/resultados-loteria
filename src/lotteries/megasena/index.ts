@@ -26,8 +26,8 @@ export {
 } from './adapter';
 
 /** Adapter padrão do módulo: formato bruto da CAIXA (e do espelho guidi). */
-function adapt(raw: unknown, source: DrawSource): DrawResult {
-  return adaptCaixaMegaSena(raw, source);
+function adapt(raw: unknown, source: DrawSource, opts?: { nowIso?: string }): DrawResult {
+  return adaptCaixaMegaSena(raw, source, opts);
 }
 
 /** Bloco de dados completo (D32): despacho pelo registry, sem import direto. */

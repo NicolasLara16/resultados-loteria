@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { LotteryModule } from '../types';
-import { getById, getLottery, listAll, listEnabled } from '../registry';
+import { getById, getLottery, hasDataBlock, listAll, listEnabled, listWithData } from '../registry';
 
 describe('registry (C0: metadados de rota/tema)', () => {
   it('listEnabled devolve apenas a Mega-Sena (única habilitada no C0)', () => {
@@ -20,21 +20,24 @@ describe('registry (C0: metadados de rota/tema)', () => {
     expect(enabled[0]?.seo.title).toBe('Mega-Sena');
   });
 
-  it('Ciclo 3.1-A: as 3 novas têm rules; o bloco de dados continua exclusivo da Mega (3.1-B)', () => {
-    // Fase 03 (3.1-A, docs/14 §4.1): Lotofácil/Quina/Lotomania entraram com
-    // `rules` (enabled: false, D34). O bloco de dados (`schema`/`adapt`/…)
-    // ainda é exclusivo da Mega até a 3.1-B (N5b).
+  it('Ciclo 3.1-B/Quina: Mega e Quina têm bloco de dados; Lotofácil e Lotomania só rules (enabled: false)', () => {
     for (const lottery of listAll()) {
-      if (lottery.id === 'megasena') continue;
       expect(lottery.rules).toBeDefined();
       expect(lottery.rules?.id).toBe(lottery.id);
-      expect(lottery.schema).toBeUndefined();
-      expect(lottery.adapt).toBeUndefined();
-      expect(lottery.adaptCommunity).toBeUndefined();
-      expect(lottery.drawSchema).toBeUndefined();
-      expect(lottery.snapshotSchema).toBeUndefined();
-      expect(lottery.assertConsistency).toBeUndefined();
+      if (lottery.id === 'megasena' || lottery.id === 'quina') {
+        expect(hasDataBlock(lottery)).toBe(true);
+      } else {
+        expect(hasDataBlock(lottery)).toBe(false);
+        expect(lottery.schema).toBeUndefined();
+        expect(lottery.adapt).toBeUndefined();
+        expect(lottery.adaptCommunity).toBeUndefined();
+        expect(lottery.drawSchema).toBeUndefined();
+        expect(lottery.snapshotSchema).toBeUndefined();
+        expect(lottery.assertConsistency).toBeUndefined();
+      }
     }
+    expect(listWithData().map((m) => m.id)).toEqual(['megasena', 'quina']);
+    expect(getById('quina')?.enabled).toBe(false);
   });
 
   it('Ciclo 3.1-A: as 3 novas são configuradas pelo docs/12 §2.2', () => {

@@ -31,9 +31,10 @@ import {
   runVerify,
   type CliOptions,
 } from '../src/data/ingest/run';
+import { listWithData } from '../src/lotteries/core/registry';
 import type { LotteryId } from '../src/lotteries/core/types';
 
-const ALLOWED_LOTTERIES: ReadonlySet<string> = new Set(['megasena']);
+const ALLOWED_LOTTERIES: ReadonlySet<string> = new Set(listWithData().map((m) => m.id));
 
 function failUsage(message: string): number {
   process.stderr.write(
@@ -83,7 +84,7 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   const lotteryFlag = flags.get('lottery');
   if (typeof lotteryFlag !== 'string' || !ALLOWED_LOTTERIES.has(lotteryFlag)) {
-    return failUsage('--lottery obrigatório e na allowlist (Fase 02: megasena)');
+    return failUsage(`--lottery obrigatório e na allowlist (${[...ALLOWED_LOTTERIES].join(', ')})`);
   }
   const dataDirFlag = flags.get('data-dir');
   const envDir = process.env.DATA_DIR;

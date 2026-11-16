@@ -305,6 +305,7 @@ O contrato não muda; mudam só os pontos de despacho.
 - 1 req/5 s global; GET de leitura só nas URLs do docs/01 §1/§3;
 - parada imediata em 403, captcha ou ShieldSquare;
 - cada arquivo ganha `.meta.json` `{httpStatus, url, sha256, fetchedAt}`, como as fixtures da Mega;
+- ferramenta reutilizável (fora do build e da imagem Docker): `node scripts/captura-fixtures.mjs <plano.json>`, onde `<plano.json>` lista `[{ "file", "url" }]`;
 - o executor é o op-logica.
 
 **Concursos-base** (os mesmos dos casos reais do docs/07 §14): Lotofácil 3826, Quina 7164, Lotomania 2997, Dupla Sena 3030, Timemania 2466, Dia de Sorte 1344 e +Milionária 405.

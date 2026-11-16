@@ -27,6 +27,8 @@ import {
   reaisToCents,
   sanitizeText,
 } from '../adapter';
+import { resolveHitTier, zodBrief } from '../../core/adapt-common';
+import { megaSenaRules as megaRules } from '../rules';
 import { CaixaMegaSenaPayloadSchema, DrawSchema, DrawSnapshotSchema } from '../schema';
 
 const FIXTURES_DIR = join(process.cwd(), 'tests', 'fixtures', 'megasena');
@@ -239,16 +241,16 @@ describe('rejeições (falha fechada — nada é gravado)', () => {
   });
 
   it('data inexistente no calendário (31/02) rejeita', () => {
-    expect(() => brDateToIso('31/02/2026')).toThrow(ConsistencyError);
-    expect(brDateToIso('10/11/2026')).toBe('2026-11-10');
+    expect(() => brDateToIso('31/02/2026', 1996)).toThrow(ConsistencyError);
+    expect(brDateToIso('10/11/2026', 1996)).toBe('2026-11-10');
   });
 
-  it('P23: brDateToIso comum NÃO tem piso fixo de 1996; o piso é por módulo (parâmetro)', () => {
-    // A Quina começa em 13/03/1994 (fixture F6 quina/1): o piso 1996 fixo
-    // quebraria a modalidade — agora o piso vai por parâmetro.
-    expect(brDateToIso('13/03/1994')).toBe('1994-03-13'); // sem piso: aceita
+  it('P23: brDateToIso exige piso de ano por módulo (parâmetro obrigatório)', () => {
+    // A Quina começa em 13/03/1994 (fixture F6 quina/1): o piso 1996 da Mega
+    // quebraria a Quina — cada adapter passa o próprio piso.
+    expect(brDateToIso('13/03/1994', 1994)).toBe('1994-03-13'); // piso da Quina
     expect(() => brDateToIso('13/03/1994', 1996)).toThrow(ConsistencyError); // piso da Mega
-    expect(brDateToIso('02/10/1999', 1999)).toBe('1999-10-02'); // Lotomania 1
+    expect(brDateToIso('02/10/1999', 1999)).toBe('1999-10-02'); // piso da Lotomania
   });
 
   it('data mais de 1 dia no futuro rejeita (now simulado)', () => {
@@ -379,5 +381,84 @@ describe('schema do payload oficial', () => {
   it('CaixaMegaSenaPayloadSchema aceita a fixture bruta real', () => {
     const fixture = loadFixture('3084.caixa.json');
     expect(CaixaMegaSenaPayloadSchema.safeParse(fixture.raw).success).toBe(true);
+  });
+});
+
+describe('cobertura adicional de rejeições (adapt-common e megasena/adapter)', () => {
+  const f3084 = loadFixture('3084.caixa.json');
+  const fCom = loadFixture('3084.loteriascaixa.json');
+
+  it('rejeita formato de data inválido, mais de 2 casas decimais, texto não-string e zodBrief vazio', () => {
+    expect(() => brDateToIso('2026-11-10', 1996)).toThrow(ConsistencyError);
+    expect(sanitizeText(123, 10)).toBeUndefined();
+    expect(() => reaisToCents(10.123)).toThrow(ConsistencyError);
+    expect(zodBrief({})).toBe('payload inválido');
+    expect(() => resolveHitTier('   ', megaRules)).toThrow(ConsistencyError);
+  });
+
+  it('assertDrawConsistency rejeita dezenas fora de ordem, data < minDate, data ilegível e faixas duplicadas', () => {
+    const base = adaptCaixaMegaSena(
+      f3084.raw,
+      caixaSource(f3084.meta.url, f3084.meta.fetchedAt, f3084.meta.sha256),
+    );
+    expect(() =>
+      assertDrawConsistency({ ...base, numbers: [37, 31, 30, 22, 14, 6] }, f3084.meta.fetchedAt),
+    ).toThrow(ConsistencyError);
+    expect(() =>
+      assertDrawConsistency({ ...base, drawDate: '1995-12-31' }, f3084.meta.fetchedAt),
+    ).toThrow(ConsistencyError);
+    expect(() => assertDrawConsistency(base, 'not-a-date')).toThrow(ConsistencyError);
+    expect(() =>
+      assertDrawConsistency(
+        {
+          ...base,
+          prizes: [base.prizes[0]!, base.prizes[0]!, base.prizes[1]!],
+        },
+        f3084.meta.fetchedAt,
+      ),
+    ).toThrow(ConsistencyError);
+  });
+
+  it('assertDrawConsistency rejeita rateio completo sem faixa 2 e faixa 1 zerada sem acumulado/especial', () => {
+    const base = adaptCaixaMegaSena(
+      f3084.raw,
+      caixaSource(f3084.meta.url, f3084.meta.fetchedAt, f3084.meta.sha256),
+    );
+    expect(() =>
+      assertDrawConsistency(
+        { ...base, prizes: base.prizes.filter((p) => p.tier !== 2) },
+        f3084.meta.fetchedAt,
+      ),
+    ).toThrow(ConsistencyError);
+    expect(() =>
+      assertDrawConsistency(
+        {
+          ...base,
+          accumulated: false,
+          special: false,
+          prizes: base.prizes.map((p) => (p.tier === 1 ? { ...p, winners: 0, prizeCents: 0 } : p)),
+        },
+        f3084.meta.fetchedAt,
+      ),
+    ).toThrow(ConsistencyError);
+  });
+
+  it('adaptCommunityMegaSena rejeita payload malformado e acumulou=false com sena zerada', () => {
+    const comSource: DrawSource = {
+      kind: 'fallback-comunitario',
+      verifiedOfficial: false,
+      url: fCom.meta.url,
+      fetchedAt: fCom.meta.fetchedAt,
+      sha256: fCom.meta.sha256,
+    };
+    expect(() => adaptCommunityMegaSena({ concurso: 'bad' }, comSource)).toThrow(ConsistencyError);
+
+    const rawCom = structuredClone(fCom.raw) as Record<string, unknown>;
+    const premiacoes = (rawCom.premiacoes as Record<string, unknown>[]).map((p) =>
+      p.faixa === 1 ? { ...p, ganhadores: 0, valorPremio: 0 } : p,
+    );
+    expect(() =>
+      adaptCommunityMegaSena({ ...rawCom, acumulou: false, premiacoes }, comSource),
+    ).toThrow(ConsistencyError);
   });
 });

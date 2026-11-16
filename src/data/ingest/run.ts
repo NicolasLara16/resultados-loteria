@@ -12,11 +12,8 @@
 
 import type { Draw, LotteryId } from '../../lotteries/core/types';
 import { hostname } from 'node:os';
-import {
-  ConsistencyError,
-  adaptCaixaMegaSena,
-  adaptCommunityMegaSena,
-} from '../../lotteries/megasena/adapter';
+import { ConsistencyError } from '../../lotteries/core/adapt-common';
+import { getById } from '../../lotteries/core/registry';
 import {
   forceRemoveLockWithToken,
   isProcessAlive,
@@ -73,25 +70,34 @@ export function buildSourceUrl(
   return `${base}/${lottery}${contest === null ? '' : `/${contest}`}`;
 }
 
-/** Adaptador por fonte (espelho loteriascaixa tem formato próprio). */
+/** Adaptador por fonte e modalidade via registry (D32; espelho loteriascaixa tem formato próprio). */
 function adaptFor(
+  lottery: LotteryId,
   source: SourceId,
   body: string,
   url: string,
   fetchedAt: string,
   sha256: string,
 ): Draw {
+  const lotteryModule = getById(lottery);
+  if (!lotteryModule?.adapt || !lotteryModule.adaptCommunity) {
+    throw new ConsistencyError(`modalidade sem adapter registrado: ${lottery}`);
+  }
   const raw = JSON.parse(body) as unknown;
   if (source === 'communityLoteriasApi') {
-    return adaptCommunityMegaSena(raw, {
-      kind: 'fallback-comunitario',
-      url,
-      fetchedAt,
-      verifiedOfficial: false,
-      sha256,
-    });
+    return lotteryModule.adaptCommunity(
+      raw,
+      {
+        kind: 'fallback-comunitario',
+        url,
+        fetchedAt,
+        verifiedOfficial: false,
+        sha256,
+      },
+      { nowIso: fetchedAt },
+    );
   }
-  return adaptCaixaMegaSena(
+  return lotteryModule.adapt(
     raw,
     source === 'caixaPrimary' || source === 'caixaSecondary'
       ? { kind: 'caixa-oficial', url, fetchedAt, verifiedOfficial: true, sha256 }
@@ -169,7 +175,7 @@ async function fetchContest(
     }
     const fetchedAt = new Date().toISOString();
     try {
-      const draw = adaptFor(source, body, url, fetchedAt, sha256);
+      const draw = adaptFor(lottery, source, body, url, fetchedAt, sha256);
       log('ingest.fetched', {
         lottery,
         contest: draw.contest,
@@ -538,6 +544,10 @@ export async function runReconcile(
   }
   let divergences = 0;
   const incoming: Draw[] = [];
+  const lotteryModule = getById(options.lottery);
+  if (!lotteryModule?.adapt) {
+    return EXIT_USAGE;
+  }
   for (const contest of unverified) {
     // reconcile usa SÓ fontes oficiais (docs/09 §4.2).
     let official: FetchChainOutcome | null = null;
@@ -547,7 +557,7 @@ export async function runReconcile(
         const result = await fetchFn(url);
         const fetchedAt = new Date().toISOString();
         official = {
-          draw: adaptCaixaMegaSena(
+          draw: lotteryModule.adapt(
             JSON.parse(result.body) as unknown,
             {
               kind: 'caixa-oficial',

@@ -1,5 +1,5 @@
 /**
- * Capturas autorizadas da Fase 03 / Ciclo 3.1-A (docs/12 §6, docs/14 §4.1):
+ * Captura reutilizável de fixtures autorizadas (docs/12 §6, docs/14 §4.0):
  * executa uma LISTA de GETs de leitura, sequencial, 1 req/5 s global, e grava
  * `tests/fixtures/<id>/<n>.<fonte>.json` + `<n>.<fonte>.meta.json`
  * ({httpStatus, url, sha256, fetchedAt}), igual às fixtures da Mega-Sena.
@@ -9,8 +9,10 @@
  * - GET de leitura, redirect: 'error', timeout e limite de bytes;
  * - PARADA IMEDIATA em 403/captcha/ShieldSquare (nada de contornar);
  * - 1 req/5 s global (sequencial); cada GET é logado (URL, status, horário).
+ * - Não é alcançável pelo build (`tsconfig.cli.json` compila só `scripts/*.ts`)
+ *   nem pela imagem Docker (`Dockerfile` copia só `dist/cli`).
  *
- * Uso: node scripts/captura-fase03-3-1.mjs <plano.json>
+ * Uso: node scripts/captura-fixtures.mjs <plano.json>
  * Plano: [{ "file": "tests/fixtures/lotofacil/3826.caixa.json", "url": "https://..." }, ...]
  */
 
@@ -39,7 +41,7 @@ function nowIsoBr() {
 /** Lê o plano (JSON: [{file, url}, ...]). */
 const planPath = process.argv[2];
 if (!planPath) {
-  console.error('uso: node scripts/captura-fase03-3-1.mjs <plano.json>');
+  console.error('uso: node scripts/captura-fixtures.mjs <plano.json>');
   process.exit(64);
 }
 const plan = JSON.parse(await readFile(planPath, 'utf8'));
