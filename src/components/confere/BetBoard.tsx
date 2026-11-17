@@ -196,12 +196,16 @@ export function BetBoard({ lotteryId, draw, contest }: BetBoardProps) {
             </p>
           )}
         </div>
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <div className="rounded-xl bg-accent-soft p-2.5">
+        {/* Parecer adm-design (ALTA): em telas estreitas os cartões EMPILHAM
+            (grid-cols-1) — valores grandes como R$ 54.264,00 (Lotofácil no
+            limite) e R$ 232.560,00 (Mega) vazavam a borda do card em 2 colunas
+            de ~144px. No desktop (sm:) voltam a ficar lado a lado. */}
+        <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="min-w-0 rounded-xl bg-accent-soft p-2.5">
             <small className="block text-xs text-text">Dezenas marcadas</small>
             <b className="text-xl font-extrabold tabular-nums">{selected.length}</b>
           </div>
-          <div className="rounded-xl bg-accent-soft p-2.5">
+          <div className="min-w-0 rounded-xl bg-accent-soft p-2.5">
             <small className="block text-xs text-text">Valor da aposta</small>
             <b className="text-xl font-extrabold tabular-nums">
               {pronto ? formatBRLFromCents(preco) : '—'}
@@ -227,11 +231,6 @@ export function BetBoard({ lotteryId, draw, contest }: BetBoardProps) {
         >
           Conferir com o resultado
         </button>
-        {invalido && (
-          <p className="mt-2 text-xs text-danger" role="status">
-            {mensagemErro}
-          </p>
-        )}
         <p className="mt-3 text-[11px] leading-snug text-text-muted">
           Preço conforme a tabela da CAIXA verificada em {rules?.price.validFrom ?? '—'} (
           {formatInt(jogos)} {jogos === 1 ? 'jogo' : 'jogos'} ×{' '}

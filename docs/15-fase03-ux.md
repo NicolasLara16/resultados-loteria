@@ -604,7 +604,7 @@ No código herdado da Fase 02, existem dois fluxos paralelos (`BetBoard` em `src
 
 4. **Componentes compartilhados (`NumberGrid`, `VolanteCell`, `CheckerResult`):**
    - `NumberGrid`: recebe `themeToken`, `cols` (`10` na Quina, `5` na Lotofácil), `universe`, `totalNumbers = universe.max - universe.min + 1`, `selectedNumbers`, `drawnNumbers?`, `limitReached`, `disabled`. Mantém roving tabindex 2D (`vizinhoGrade` usando `cols`), `role="checkbox"`, `aria-checked`, `aria-label="Dezena X"` (cardinal natural, sem estado), `aria-disabled="true"` no limite máximo e aviso `aria-live="polite"`.
-   - `CheckerResult`: recebe `lotteryName` e `themeToken` (removendo o fallback `draw.lottery === 'megasena' ? 'Mega-Sena' : draw.lottery`). Exibe `Ball` com o tema da modalidade, cada faixa de `outcome.wins[]` usando `w.label` e `w.hits` (`Quina (5 acertos)`, `Quadra (4 acertos)`, `Terno (3 acertos)`, `Duque (2 acertos)`; `15 acertos`..`11 acertos`), e respeita `prizeStatus === 'em-apuracao'` (D9).
+   - `CheckerResult`: recebe `lotteryName` e `themeToken` (removendo o fallback `draw.lottery === 'megasena' ? 'Mega-Sena' : draw.lottery`). Exibe `Ball` com o tema da modalidade, cada faixa de `outcome.wins[]` usando `w.label` e `w.hits` (`Quina (5 acertos)`, `Quadra (4 acertos)`, `Terno (3 acertos)`, `Duque (2 acertos)`; na Lotofácil, em que `w.label` já é `'15 acertos'`..`'11 acertos'`, exibir apenas `w.label` sem duplicar `'15 acertos (15 acertos)'`), e respeita `prizeStatus === 'em-apuracao'` (D9).
 
 ---
 
@@ -621,8 +621,8 @@ No código herdado da Fase 02, existem dois fluxos paralelos (`BetBoard` em `src
 | **Resumo de apresentação** | `"5 a 15 dezenas de 01 a 80"` |
 
 * **Estados obrigatórios do painel "Seu jogo" e conferência (Quina):**
-  1. **Vazio (0 dezenas):** `"Toque nas dezenas do volante para montar o jogo."` · Valor: `"—"` · Botões `Limpar` e `Conferir` desabilitados.
-  2. **Parcial (ex.: 3 dezenas):** `"Marque mais 2 dezenas para um jogo válido."` · Valor: `"—"` · `Conferir` desabilitado.
+  1. **Vazio (0 dezenas):** lista `"Toque nas dezenas do volante para montar o jogo."` · status `"Marque mais 5 dezenas para um jogo válido."` · Valor: `"—"` · Botões `Limpar` e `Conferir` desabilitados.
+  2. **Parcial (ex.: 3 dezenas):** mensagem canônica do motor `rules.validate`: `"A aposta tem 3 dezenas; marque pelo menos 5."` · Valor: `"—"` · `Conferir` desabilitado.
   3. **Mínimo válido (5 dezenas):** `1 jogo` · Valor: `"R$ 3,00"` · `"Jogo válido. Pronto para conferir."` · `Conferir` habilitado.
   4. **Aposta múltipla (ex.: 7 dezenas):** `C(7, 5) = 21 jogos` · Valor: `"R$ 63,00"`.
   5. **Limite máximo (15 dezenas):** `C(15, 5) = 3.003 jogos` · Valor: `"R$ 9.009,00"` · `"Jogo válido. Limite de 15 dezenas atingido."` · As 65 dezenas restantes recebem `aria-disabled="true"` (sem `disabled` HTML) e `Surpresinha` fica desabilitada.
@@ -647,14 +647,14 @@ No código herdado da Fase 02, existem dois fluxos paralelos (`BetBoard` em `src
 
 * **Ergonomia da grade 5×5 no Desktop (`>= 640px`) e Mobile (`360px`):**
   - No desktop (`1280px`), limitar a largura da grade `volante-grid-5` (ex.: `mx-auto max-w-md`, ~448px) para evitar círculos desproporcionais (~120px de diâmetro). Cada célula fica em ~72–78px de diâmetro com boa leitura e altura equilibrada ao lado do painel `"Seu jogo"`.
-  - No mobile (`360px`), a grade 5×5 ocupa toda a largura útil do cartão (`~52–56px` por célula), atendendo com folga à WCAG 2.5.5/2.5.8.
+  - No mobile (`360px`), a grade 5×5 ocupa toda a largura útil do cartão (`~52–56px` por célula), atendendo com folga à WCAG 2.5.5/2.5.8; no card `"Valor da aposta"` do painel `"Seu jogo"`, ajustar tipografia/largura para que valores altos como `"R$ 54.264,00"` caibam sem cortar nem vazar da caixa a `360px`.
 * **Estados obrigatórios do painel "Seu jogo" e conferência (Lotofácil):**
-  1. **Vazio (0 dezenas):** `"Toque nas dezenas do volante para montar o jogo."` · Valor: `"—"`.
-  2. **Parcial (ex.: 10 dezenas):** `"Marque mais 5 dezenas para um jogo válido."` · Valor: `"—"`.
+  1. **Vazio (0 dezenas):** lista `"Toque nas dezenas do volante para montar o jogo."` · status `"Marque mais 15 dezenas para um jogo válido."` · Valor: `"—"`.
+  2. **Parcial (ex.: 10 dezenas):** mensagem canônica do motor `rules.validate`: `"A aposta tem 10 dezenas; marque pelo menos 15."` · Valor: `"—"`.
   3. **Mínimo válido (15 dezenas):** `1 jogo` · Valor: `"R$ 3,50"`.
   4. **Aposta múltipla (ex.: 16 dezenas):** `C(16, 15) = 16 jogos` · Valor: `"R$ 56,00"`.
   5. **Limite máximo (20 dezenas):** `C(20, 15) = 15.504 jogos` · Valor: `"R$ 54.264,00"` · `"Jogo válido. Limite de 20 dezenas atingido."` · As 5 dezenas restantes recebem `aria-disabled="true"`.
-  6. **Conferido (ex.: fixture `3826` ou `3780`):** Dezenas acertadas ganham estilo `hit`; `CheckerResult` lista cotas nas 5 faixas (`15 acertos` a `11 acertos`) com estimativa total em R$ ou `"em apuração"`.
+  6. **Conferido (ex.: fixture `3826` ou `3780`):** Dezenas acertadas ganham estilo `hit`; `CheckerResult` lista cotas nas 5 faixas (`15 acertos` a `11 acertos`, sem repetir `(15 acertos)`) com estimativa total em R$ ou `"em apuração"`.
 
 ---
 

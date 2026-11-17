@@ -132,6 +132,24 @@ describe('CheckerResult (docs/10 §3.6, D9/D14/D20)', () => {
     );
   });
 
+  it('faixa cujo label JÁ É a contagem aparece UMA vez (parecer adm-design; Lotofácil/Lotomania)', () => {
+    const html = markup(
+      fixtureOutcome({
+        hits: 15,
+        matchedNumbers: [1, 2, 3, 5, 8, 9, 12, 13, 15, 18, 19, 21, 22, 24, 25],
+        wins: [
+          { tier: 1, kind: 'hits', hits: 15, label: '15 acertos', count: 1, unitPrizeCents: 1000 },
+          { tier: 2, kind: 'hits', hits: 14, label: '14 acertos', count: 0, unitPrizeCents: null },
+        ],
+        estimatedTotalCents: 1000,
+      }),
+    );
+    expect(html).toContain('15 acertos: 1 cota');
+    expect(html).not.toContain('15 acertos (15 acertos)');
+    expect(html).toContain('14 acertos: sem prêmio nesta faixa');
+    expect(html).not.toContain('14 acertos (14 acertos)');
+  });
+
   it('nome e tema vêm da apresentação (docs/15 §8.1 item 4, sem fallback Mega)', () => {
     const html = limpar(
       renderToStaticMarkup(

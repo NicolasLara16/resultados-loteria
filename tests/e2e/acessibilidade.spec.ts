@@ -38,6 +38,10 @@ const ROTAS_AXE = [
   '/quina/concurso/7164',
   '/quina/historico',
   '/quina/conferir',
+  '/lotofacil',
+  '/lotofacil/concurso/3826',
+  '/lotofacil/historico',
+  '/lotofacil/conferir',
   '/rota-inexistente-404',
 ];
 
@@ -49,9 +53,18 @@ test.describe('axe sem violações (C0/Fase B/C/3.1 — modo claro)', () => {
   }
 });
 
-test.describe('axe sem violações nas rotas da Quina (modo escuro)', () => {
+test.describe('axe sem violações nas rotas da Quina e da Lotofácil (modo escuro)', () => {
   test.use({ colorScheme: 'dark' });
-  for (const rota of ['/quina', '/quina/concurso/7164', '/quina/historico', '/quina/conferir']) {
+  for (const rota of [
+    '/quina',
+    '/quina/concurso/7164',
+    '/quina/historico',
+    '/quina/conferir',
+    '/lotofacil',
+    '/lotofacil/concurso/3826',
+    '/lotofacil/historico',
+    '/lotofacil/conferir',
+  ]) {
     test(`sem violações no dark em ${rota}`, async ({ page }) => {
       await scan(page, rota);
     });

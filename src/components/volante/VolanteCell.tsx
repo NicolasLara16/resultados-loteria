@@ -56,7 +56,10 @@ export function VolanteCell({
         hit
           ? 'scale-105 border-success bg-success font-black text-on-success ring-2 ring-success ring-offset-1 ring-offset-paper'
           : marked
-            ? 'scale-105 border-accent bg-accent font-black text-accent-ink ring-2 ring-focus ring-offset-1 ring-offset-paper'
+            ? // Parecer adm-design (BAIXO): o foco da CÉLULA MARCADA usa o aro
+              // na cor da modalidade (ring-accent) — o verde (ring-focus) é o
+              // anel do estado hit e não deve colorir a marcação comum.
+              'scale-105 border-accent bg-accent font-black text-accent-ink ring-2 ring-accent ring-offset-1 ring-offset-paper'
             : 'border-paper-line bg-surface text-text group-hover:border-accent group-hover:bg-surface-muted',
         disabled ? 'cursor-not-allowed opacity-35' : '',
       ].join(' ')}

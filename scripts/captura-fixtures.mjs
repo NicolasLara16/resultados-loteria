@@ -4,11 +4,17 @@
  * `tests/fixtures/<id>/<n>.<fonte>.json` + `<n>.<fonte>.meta.json`
  * ({httpStatus, url, sha256, fetchedAt}), igual às fixtures da Mega-Sena.
  *
- * Regras (docs/12 §6 / regra 7 da equipe):
- * - SÓ hosts da allowlist do docs/01 (servicebus2, guidi, loteriascaixa-api);
- * - GET de leitura, redirect: 'error', timeout e limite de bytes;
+ * Regras (docs/12 §6 / regra 7 da equipe; endurecimento do achado BAIXO do
+ * auditor-seg no ciclo 3.1, docs/13 — validação extraída para
+ * `scripts/lib/captura-plan.mjs`):
+ * - SÓ `https:`, porta 443 (ou padrão), hosts E CAMINHOS da allowlist fixa em
+ *   código (`scripts/lib/captura-plan.mjs`) — plano inválido ABORTA (exit 64);
+ * - GET de leitura, redirect: 'error', timeout e limite de bytes APLICADO EM
+ *   STREAM (a leitura aborta ao exceder `maxBytes`, sem alocar a resposta
+ *   inteira);
  * - PARADA IMEDIATA em 403/captcha/ShieldSquare (nada de contornar);
- * - 1 req/5 s global (sequencial); cada GET é logado (URL, status, horário).
+ * - espaçamento ≥ 5 s entre GETs (1 req/5 s global, sequencial); cada GET é
+ *   logado (URL, status, horário).
  * - Não é alcançável pelo build (`tsconfig.cli.json` compila só `scripts/*.ts`)
  *   nem pela imagem Docker (`Dockerfile` copia só `dist/cli`).
  *
@@ -21,12 +27,7 @@ import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { readFile } from 'node:fs/promises';
 
-const ALLOWED_HOSTS = new Set([
-  'servicebus2.caixa.gov.br',
-  'servicebus3.caixa.gov.br',
-  'api.guidi.dev.br',
-  'loteriascaixa-api.herokuapp.com',
-]);
+import { collectBodyWithLimit, DEFAULT_MAX_BYTES, validatePlanItem } from './lib/captura-plan.mjs';
 
 const TIMEOUT_MS = 15_000;
 const SPACING_MS = 5_000; // 1 req/5 s global
@@ -38,16 +39,29 @@ function nowIsoBr() {
   return `${d.toISOString().slice(0, 19)}-03:00`;
 }
 
-/** Lê o plano (JSON: [{file, url}, ...]). */
+/** Lê o plano (JSON: [{file, url, maxBytes?, locate?}, ...]) e valida CADA item. */
 const planPath = process.argv[2];
 if (!planPath) {
   console.error('uso: node scripts/captura-fixtures.mjs <plano.json>');
   process.exit(64);
 }
-const plan = JSON.parse(await readFile(planPath, 'utf8'));
+let plan;
+try {
+  plan = JSON.parse(await readFile(planPath, 'utf8'));
+} catch (err) {
+  console.error(`plano ilegível: ${String(err).slice(0, 200)}`);
+  process.exit(64);
+}
 if (!Array.isArray(plan) || plan.length === 0) {
   console.error('plano vazio');
   process.exit(64);
+}
+for (const item of plan) {
+  const check = validatePlanItem(item);
+  if (!check.ok) {
+    console.error(`plano inválido: ${check.reason}`);
+    process.exit(64);
+  }
 }
 
 const log = (event, fields = {}) => {
@@ -56,7 +70,7 @@ const log = (event, fields = {}) => {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** GET de leitura educado, com timeout e limite de bytes. */
+/** GET de leitura educado, com timeout e limite de bytes EM STREAM. */
 async function fetchOnce(url, maxBytes) {
   const started = Date.now();
   const controller = new AbortController();
@@ -75,25 +89,36 @@ async function fetchOnce(url, maxBytes) {
     if (status === 403 || status === 429) {
       return { status, blocked: true, body: '', bytes: 0, ms: Date.now() - started };
     }
-    const buffer = await response.arrayBuffer();
-    if (buffer.byteLength > maxBytes) {
+    // Leitura em stream com abort no limite (nunca `arrayBuffer()` completo):
+    // o excesso é detectado DURANTE a leitura, que é cancelada no ato.
+    const read = await collectBodyWithLimit(response.body, maxBytes);
+    if (read.error !== undefined) {
+      return {
+        status: 0,
+        blocked: false,
+        body: '',
+        bytes: read.bytes,
+        ms: Date.now() - started,
+        error: read.error,
+      };
+    }
+    if (read.tooBig) {
       return {
         status,
         blocked: false,
         body: '',
-        bytes: buffer.byteLength,
+        bytes: read.bytes,
         ms: Date.now() - started,
         tooBig: true,
       };
     }
-    const body = Buffer.from(buffer).toString('utf8');
     return {
       status,
       blocked: false,
-      body,
-      bytes: buffer.byteLength,
+      body: read.body,
+      bytes: read.bytes,
       ms: Date.now() - started,
-      shieldBody: /shieldsquare|captcha|verifying you are human/i.test(body.slice(0, 2000)),
+      shieldBody: /shieldsquare|captcha|verifying you are human/i.test(read.body.slice(0, 2000)),
     };
   } catch (err) {
     return {
@@ -114,9 +139,10 @@ let index = 0;
 for (const item of plan) {
   if (stopped) break;
   index += 1;
-  const host = new URL(item.url).hostname;
-  if (!ALLOWED_HOSTS.has(host)) {
-    log('captura.host_proibido', { url: item.url });
+  // Dupla checagem defensiva (o plano já foi validado inteiro no início).
+  const check = validatePlanItem(item);
+  if (!check.ok) {
+    log('captura.plano_invalido', { file: item?.file, reason: check.reason });
     process.exit(64);
   }
   if (existsSync(item.file)) {
@@ -126,7 +152,7 @@ for (const item of plan) {
   if (index > 1) {
     await sleep(SPACING_MS);
   }
-  const result = await fetchOnce(item.url, item.maxBytes ?? 1_000_000);
+  const result = await fetchOnce(item.url, item.maxBytes ?? DEFAULT_MAX_BYTES);
   const sha256 = result.body ? createHash('sha256').update(result.body, 'utf8').digest('hex') : '';
   log('captura.get', {
     url: item.url,

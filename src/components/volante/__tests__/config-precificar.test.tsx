@@ -41,10 +41,26 @@ describe('config estrutural do volante (docs/11 §3.1 + docs/12 §2.2 + D42)', (
     expect(eScaffold(quina)).toBe(false);
   });
 
+  it('D42 (PR 2): a Lotofácil é SÓ apresentação — regras vêm do rules.ts', () => {
+    const lotofacil = getApresentacaoById('lotofacil')!;
+    expect(lotofacil).toEqual({
+      id: 'lotofacil',
+      slug: 'lotofacil',
+      name: 'Lotofácil',
+      resumo: '15 a 20 dezenas de 01 a 25',
+      grid: { rows: 5, cols: 5 },
+      theme: { token: 'lotofacil' },
+    });
+    expect(lotofacil).not.toHaveProperty('universe');
+    expect(lotofacil).not.toHaveProperty('pick');
+    expect(lotofacil).not.toHaveProperty('gameSize');
+    expect(lotofacil).not.toHaveProperty('price');
+    expect(eScaffold(lotofacil)).toBe(false);
+  });
+
   it('preços do ANDAIME vêm da tabela versionada (centavos, validFrom e sourceUrl)', () => {
     for (const id of [
       'megasena',
-      'lotofacil',
       'lotomania',
       'duplasena',
       'timemania',
@@ -56,7 +72,6 @@ describe('config estrutural do volante (docs/11 §3.1 + docs/12 §2.2 + D42)', (
       expect(cfg.price.sourceUrl).toContain('loterias.caixa.gov.br');
     }
     expect(scaffold('megasena').price.baseCents).toBe(600);
-    expect(scaffold('lotofacil').price.baseCents).toBe(350);
     expect(scaffold('lotomania').price.baseCents).toBe(300);
     expect(scaffold('duplasena').price.baseCents).toBe(300);
     expect(scaffold('timemania').price.baseCents).toBe(350);
@@ -65,7 +80,7 @@ describe('config estrutural do volante (docs/11 §3.1 + docs/12 §2.2 + D42)', (
   });
 
   it('geometria e faixas do andaime batem com o docs/11 §3.1', () => {
-    expect(scaffold('lotofacil').grid).toEqual({ rows: 5, cols: 5 });
+    expect(getApresentacaoById('lotofacil')?.grid).toEqual({ rows: 5, cols: 5 });
     expect(getApresentacaoById('quina')?.grid).toEqual({ rows: 8, cols: 10 });
     expect(scaffold('lotomania').pick).toEqual({ min: 50, max: 50 });
     expect(scaffold('timemania').pick).toEqual({ min: 10, max: 10 });
@@ -92,7 +107,7 @@ describe('config estrutural do volante (docs/11 §3.1 + docs/12 §2.2 + D42)', (
   it('as modalidades com andaime têm config completa (universe/grid/pick/price/theme)', () => {
     for (const m of VOLANTE_MODALIDADES) {
       if (m.blocked) continue;
-      if (!eScaffold(m)) continue; // Quina: fonte única = rules
+      if (!eScaffold(m)) continue; // Quina e Lotofácil: fonte única = rules (D42)
       expect(m.universe.max).toBeGreaterThan(m.universe.min);
       expect(m.grid.cols).toBeGreaterThanOrEqual(5);
       expect(m.pick.min).toBeGreaterThan(0);
@@ -131,22 +146,6 @@ describe('precificar PROVISÓRIO (docs/11 §4.1; substituído pelo countGames do
         Array.from({ length: 10 }, (_, i) => i + 1),
       ),
     ).toBe(210 * 600);
-  });
-
-  it('Lotofácil: C(16,15)=16 jogos × 350 centavos', () => {
-    const lotofacil = scaffold('lotofacil');
-    expect(
-      jogosEquivalentes(
-        lotofacil,
-        Array.from({ length: 16 }, (_, i) => i + 1),
-      ),
-    ).toBe(16);
-    expect(
-      precoEmCentavos(
-        lotofacil,
-        Array.from({ length: 16 }, (_, i) => i + 1),
-      ),
-    ).toBe(16 * 350);
   });
 
   it('Lotomania e Timemania: preço fixo (1 jogo) na quantidade fixa', () => {

@@ -119,13 +119,15 @@ test.describe('Quina — conferidor (regras de 5 a 15 dezenas)', () => {
     await expect(page.locator('aside[aria-label="Seu jogo"] b').first()).toHaveText('15');
   });
 
-  test('GameSelector: Mega e Quina linkáveis; Lotofácil "em breve"', async ({ page }) => {
+  test('GameSelector: Mega, Quina e Lotofácil linkáveis; demais "em breve"', async ({ page }) => {
     await page.goto('/quina/conferir');
     const nav = page.getByRole('navigation', { name: 'Modalidades do conferidor' });
     await expect(nav.locator('a[href="/mega-sena/conferir"]')).toBeVisible();
     await expect(nav.locator('a[href="/quina/conferir"]')).toBeVisible();
-    await expect(nav.locator('a[href="/lotofacil/conferir"]')).toHaveCount(0);
-    await expect(nav.getByText(/Lotofácil · em breve/)).toBeVisible();
+    // PR 2 do 3.1-5: a Lotofácil perde o "em breve" e ganha link nativo.
+    await expect(nav.locator('a[href="/lotofacil/conferir"]')).toBeVisible();
+    await expect(nav.getByText(/Lotofácil · em breve/)).toHaveCount(0);
+    await expect(nav.getByText(/Lotomania · em breve/)).toBeVisible();
   });
 
   test('concurso inexistente via ?concurso=N mostra aviso com link', async ({ page }) => {
@@ -155,5 +157,26 @@ test.describe('Quina — conferidor (regras de 5 a 15 dezenas)', () => {
     expect(tamanho, 'célula da Quina em 360px').not.toBeNull();
     expect(tamanho!.width).toBeGreaterThanOrEqual(24);
     expect(tamanho!.height).toBeGreaterThanOrEqual(24);
+  });
+
+  test('valor da aposta no LIMITE cabe no card em 360px (parecer adm-design)', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto('/quina/conferir');
+    await marcar(
+      page,
+      Array.from({ length: 15 }, (_, i) => i + 1),
+    );
+    const valor = await page.locator('aside[aria-label="Seu jogo"] b').nth(1).textContent();
+    expect(valor).toMatch(/R\$\s*9\.009,00/);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow, 'overflow horizontal em 360px com o limite marcado').toBeLessThanOrEqual(2);
+    const caixaValor = await page.locator('aside[aria-label="Seu jogo"] b').nth(1).boundingBox();
+    const caixaAside = await page.locator('aside[aria-label="Seu jogo"]').boundingBox();
+    expect(caixaValor && caixaAside).toBeTruthy();
+    expect(caixaValor!.x + caixaValor!.width).toBeLessThanOrEqual(
+      caixaAside!.x + caixaAside!.width,
+    );
   });
 });

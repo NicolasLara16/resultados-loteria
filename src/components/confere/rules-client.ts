@@ -12,10 +12,13 @@ import { megaSenaRules } from '@/lotteries/megasena/rules';
 // PR Quina (D34 / docs/15 §8.1): SÓ o rules puro da modalidade — nunca
 // registry/schema/adapter/caixa-schema (regra de lint do cliente).
 import { quinaRules } from '@/lotteries/quina/rules';
+// PR Lotofácil (D34 / docs/15 §8.3): idem — SÓ o rules puro.
+import { lotofacilRules } from '@/lotteries/lotofacil/rules';
 
 const REGRAS_CLIENTE: Partial<Record<LotteryId, LotteryRules>> = {
   megasena: megaSenaRules,
   quina: quinaRules,
+  lotofacil: lotofacilRules,
 };
 
 /** Regras da modalidade para uso no cliente; undefined se não implementada. */

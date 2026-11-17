@@ -1,12 +1,13 @@
 /**
- * Helper de teste (B1, docs/09 §8; estendido no PR da Quina, docs/15 §8):
- * gera snapshots REAIS em `dataDir` (default `.data-e2e/`) a partir das
- * fixtures REAIS de `tests/fixtures/megasena` (3080–3084) e da Quina
- * (7164), usando o MESMO store de produção do L5 (lock O_EXCL, escrita
- * atômica tmp+fsync+rename, manifesto sha256, `generator.cli '1'`).
+ * Helper de teste (B1, docs/09 §8; estendido no PR da Quina e no PR da
+ * Lotofácil, docs/15 §8): gera snapshots REAIS em `dataDir` (default
+ * `.data-e2e/`) a partir das fixtures REAIS de `tests/fixtures/megasena`
+ * (3080–3084), da Quina (7164) e da Lotofácil (3826), usando o MESMO store de
+ * produção do L5 (lock O_EXCL, escrita atômica tmp+fsync+rename, manifesto
+ * sha256, `generator.cli '1'`).
  *
- * A Quina tem fixtures esparsas (1, 7043, 7051, 7164), então o snapshot de
- * E2E usa UM concurso real contíguo (7164) — docs/12 §6: "um snapshot de 1
+ * A Quina e a Lotofácil têm fixtures esparsas (1, …), então o snapshot de E2E
+ * de cada uma usa UM concurso real contíguo — docs/12 §6: "um snapshot de 1
  * concurso, gerado pelo store a partir de F1, é contíguo e vale para o E2E".
  *
  * NÃO importa nada fora de `src/data` e `src/lotteries`. NUNCA use este
@@ -18,7 +19,8 @@
  *   // e rode o Next/Playwright com DATA_DIR='.data-e2e'.
  *
  * Estados do E2E (determinismo, D28):
- *   - getByNumber(3080..3084) e getByNumber(7164): SEMPRE `ok` (passado).
+ *   - getByNumber(3080..3084), getByNumber(7164) e getByNumber(3826): SEMPRE
+ *     `ok` (passado).
  *   - getByNumber fora da faixa: `not-found` (determinístico).
  *   - getLatest/listRange(1): dado REAL datado — o estado pode ser `ok` OU
  *     `stale` conforme a data corrente. O teste deve ACEITAR OS DOIS estados.
@@ -30,15 +32,19 @@ import { join } from 'node:path';
 
 import { adaptCaixaMegaSena } from '../../src/lotteries/megasena/adapter';
 import { adaptCaixaQuina } from '../../src/lotteries/quina/adapter';
+import { adaptCaixaLotofacil } from '../../src/lotteries/lotofacil/adapter';
 import type { Draw, DrawSource } from '../../src/lotteries/core/types';
 import { writeSnapshot, withLock } from '../../src/data/repository/store';
 
 const FIXTURES_DIR = join('tests', 'fixtures', 'megasena');
 const FIXTURES_QUINA_DIR = join('tests', 'fixtures', 'quina');
+const FIXTURES_LOTOFACIL_DIR = join('tests', 'fixtures', 'lotofacil');
 /** Faixa contínua 3080–3084 (fixtures reais capturadas em 2026-11-12). */
 export const E2E_CONTEST_RANGE = { first: 3080, last: 3084 } as const;
 /** Concurso real único do snapshot de E2E da Quina (10/11/2026). */
 export const E2E_QUINA_CONTEST = 7164 as const;
+/** Concurso real único do snapshot de E2E da Lotofácil (10/11/2026). */
+export const E2E_LOTOFACIL_CONTEST = 3826 as const;
 
 export interface E2eSnapshotResult {
   dataDir: string;
@@ -47,6 +53,8 @@ export interface E2eSnapshotResult {
   count: number;
   /** Concurso do snapshot real da Quina (docs/15 §8). */
   quinaContest: number;
+  /** Concurso do snapshot real da Lotofácil (PR 2 do 3.1-5). */
+  lotofacilContest: number;
 }
 
 function loadFixtureDraws(fixturesDir: string): Draw[] {
@@ -77,13 +85,19 @@ function loadFixtureDraws(fixturesDir: string): Draw[] {
     .filter((d) => d.contest >= E2E_CONTEST_RANGE.first && d.contest <= E2E_CONTEST_RANGE.last);
 }
 
-/** Concurso real 7164 da Quina, com a MESMA proveniência das fixtures. */
-function loadQuinaDraw(): Draw {
-  const name = `${E2E_QUINA_CONTEST}.caixa.json`;
-  const body = readFileSync(join(FIXTURES_QUINA_DIR, name), 'utf8');
+type MetaFixture = { url: string; fetchedAt: string; sha256: string };
+
+/** Concurso real único (modalidade com fixtures esparsas), com proveniência. */
+function loadSingleDraw(
+  fixturesDir: string,
+  contest: number,
+  adapt: (raw: unknown, source: DrawSource, opts?: { nowIso?: string }) => Draw,
+): Draw {
+  const name = `${contest}.caixa.json`;
+  const body = readFileSync(join(fixturesDir, name), 'utf8');
   const meta = JSON.parse(
-    readFileSync(join(FIXTURES_QUINA_DIR, name.replace(/\.json$/, '.meta.json')), 'utf8'),
-  ) as { url: string; fetchedAt: string; sha256: string };
+    readFileSync(join(fixturesDir, name.replace(/\.json$/, '.meta.json')), 'utf8'),
+  ) as MetaFixture;
   const source: DrawSource = {
     kind: 'caixa-oficial',
     url: meta.url,
@@ -91,9 +105,7 @@ function loadQuinaDraw(): Draw {
     verifiedOfficial: true,
     sha256: meta.sha256,
   };
-  return adaptCaixaQuina(JSON.parse(body) as unknown, source, {
-    nowIso: new Date().toISOString(),
-  });
+  return adapt(JSON.parse(body) as unknown, source, { nowIso: new Date().toISOString() });
 }
 
 /**
@@ -118,11 +130,29 @@ export async function buildE2eSnapshot(dataDir = '.data-e2e'): Promise<E2eSnapsh
     });
   });
 
-  const quina = loadQuinaDraw();
+  const quina = loadSingleDraw(FIXTURES_QUINA_DIR, E2E_QUINA_CONTEST, adaptCaixaQuina);
   await withLock(dataDir, 'quina', 'build-e2e-snapshot', async () => {
     writeSnapshot(dataDir, 'quina', [quina], {
       lastFetchedAt: quina.source.fetchedAt,
       checkedAt: quina.source.fetchedAt,
+      partialContests: [],
+      unverifiedContests: [],
+      command: 'build-e2e-snapshot',
+      generator: '1', // 1 concurso real: contíguo por definição
+    });
+  });
+
+  // PR Lotofácil (D34 / docs/15 §8.3): 1 concurso REAL contíguo (3826), mesmo
+  // critério da Quina (docs/12 §6: snapshot de 1 concurso vale para o E2E).
+  const lotofacil = loadSingleDraw(
+    FIXTURES_LOTOFACIL_DIR,
+    E2E_LOTOFACIL_CONTEST,
+    adaptCaixaLotofacil,
+  );
+  await withLock(dataDir, 'lotofacil', 'build-e2e-snapshot', async () => {
+    writeSnapshot(dataDir, 'lotofacil', [lotofacil], {
+      lastFetchedAt: lotofacil.source.fetchedAt,
+      checkedAt: lotofacil.source.fetchedAt,
       partialContests: [],
       unverifiedContests: [],
       command: 'build-e2e-snapshot',
@@ -136,6 +166,7 @@ export async function buildE2eSnapshot(dataDir = '.data-e2e'): Promise<E2eSnapsh
     lastContest: last?.contest ?? 0,
     count: draws.length,
     quinaContest: quina.contest,
+    lotofacilContest: lotofacil.contest,
   };
 }
 

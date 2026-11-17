@@ -74,6 +74,14 @@ describe('sitemap — filtro D35 (docs/12 §5.4)', () => {
     expect(urls).toContain('/quina/historico');
     expect(urls).toContain('/quina/concurso/7164');
     expect(entradas.find((e) => e.url === '/quina/concurso/7164')?.lastModified).toBe('2026-11-10');
+    // Lotofácil (PR 2 do 3.1-5): mesma regra, com o concurso real 3826.
+    expect(urls).toContain('/lotofacil');
+    expect(urls).toContain('/lotofacil/conferir');
+    expect(urls).toContain('/lotofacil/historico');
+    expect(urls).toContain('/lotofacil/concurso/3826');
+    expect(entradas.find((e) => e.url === '/lotofacil/concurso/3826')?.lastModified).toBe(
+      '2026-11-10',
+    );
     // Página 1 do histórico paginado NÃO duplica (canonical é /historico).
     expect(urls.some((u) => u.includes('/historico/pagina/'))).toBe(false);
   });

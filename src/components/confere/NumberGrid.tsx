@@ -75,7 +75,17 @@ export function NumberGrid({
     <div
       role="group"
       aria-label={`Volante de dezenas de ${universe.min} a ${universe.max}`}
-      className={`volante-theme theme-${themeToken} volante-grid-${cols} group grid gap-1 sm:gap-1.5 ${disabled ? 'opacity-60' : ''}`}
+      className={[
+        `volante-theme theme-${themeToken} volante-grid-${cols} group grid gap-1 sm:gap-1.5`,
+        // docs/15 §8.3 (parecer adm-design): a grade de 5 colunas (Lotofácil,
+        // futura Dupla/+Milionária) é LIMITADA no desktop — sem o max-w os
+        // círculos chegam a ~118px. 26rem → células de ~78px (spec: ~72–78px).
+        // Grades de 10 colunas (Mega/Quina) não precisam do limite.
+        cols <= 5 ? 'mx-auto max-w-[26rem]' : '',
+        disabled ? 'opacity-60' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
     >
       {dezenas.map((n, i) => (
         <VolanteCell

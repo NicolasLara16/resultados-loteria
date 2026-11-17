@@ -172,4 +172,26 @@ test.describe('Fase B/C — responsividade 360px (docs/02 §5.2 mobile-first)', 
       expect(overflow, `overflow horizontal em ${rota}`).toBeLessThanOrEqual(2);
     }
   });
+
+  test('valor da aposta no LIMITE (R$ 232.560,00) cabe no card em 360px (parecer adm-design)', async ({
+    page,
+  }) => {
+    await page.goto('/mega-sena/conferir');
+    await marcarDezenas(
+      page,
+      Array.from({ length: 20 }, (_, i) => i + 1),
+    );
+    const valor = await page.locator('aside[aria-label="Seu jogo"] b').nth(1).textContent();
+    expect(valor).toMatch(/R\$\s*232\.560,00/);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow, 'overflow horizontal em 360px com o limite marcado').toBeLessThanOrEqual(2);
+    const caixaValor = await page.locator('aside[aria-label="Seu jogo"] b').nth(1).boundingBox();
+    const caixaAside = await page.locator('aside[aria-label="Seu jogo"]').boundingBox();
+    expect(caixaValor && caixaAside).toBeTruthy();
+    expect(caixaValor!.x + caixaValor!.width).toBeLessThanOrEqual(
+      caixaAside!.x + caixaAside!.width,
+    );
+  });
 });

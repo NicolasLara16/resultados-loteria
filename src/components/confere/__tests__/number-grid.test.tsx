@@ -49,6 +49,20 @@ describe('NumberGrid (volante interativo, visual do protótipo + docs/10 §3.2/�
   it('grade de 10 colunas também no mobile (docs/11 §7)', () => {
     const html = markup();
     expect(html).toContain('volante-grid-10');
+    // docs/15 §8.3: só a grade de 5 colunas é limitada no desktop (mx-auto
+    // max-w); a de 10 colunas ocupa a largura do cartão.
+    expect(html).not.toContain('max-w-');
+  });
+
+  it('grade de 5 colunas é limitada no desktop (docs/15 §8.3, parecer adm-design)', () => {
+    const html = markup({
+      universe: { min: 1, max: 25 },
+      totalNumbers: 25,
+      cols: 5,
+      themeToken: 'lotofacil',
+    });
+    expect(html).toContain('volante-grid-5');
+    expect(html).toContain('mx-auto max-w-[26rem]');
   });
 
   it('dezena marcada: aria-checked=true e aria-label natural (não "05")', () => {

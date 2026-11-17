@@ -29,7 +29,10 @@ export function GameSelector({ modalidades, activeSlug, enabledSlugs }: GameSele
           const linkavel = !m.blocked && habilitados.has(m.slug);
           const classes = [
             `volante-theme theme-${m.theme.token}`,
-            'relative flex min-h-24 flex-col justify-between gap-1.5 rounded-2xl border-2 border-accent bg-accent p-3 text-accent-ink text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus transition-transform',
+            // Parecer adm-design (BAIXO): h-full nos cartões do desktop — as
+            // linhas do grid ficam com altura uniforme (resumos de tamanhos
+            // diferentes não deixam cartões vizinhos desiguais).
+            'relative flex h-full min-h-24 flex-col justify-between gap-1.5 rounded-2xl border-2 border-accent bg-accent p-3 text-accent-ink text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus transition-transform',
             ativa ? 'ring-[3px] ring-text ring-offset-2 ring-offset-bg' : 'hover:scale-[1.02]',
           ].join(' ');
           const corpo = (

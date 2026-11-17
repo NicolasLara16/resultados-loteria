@@ -63,6 +63,16 @@ const ROTAS: readonly RotaConfig[] = [
     min: 5,
     mensagemErro: 'A aposta tem 4 dezenas; marque pelo menos 5.',
   },
+  {
+    rota: '/lotofacil/conferir',
+    hub: '/lotofacil',
+    // 3826 sorteia 15 das 25 dezenas: NENHUMA aposta válida (15 dezenas) tem
+    // 0 acertos. Sentinela determinística: as 10 de fora + 5 sorteadas →
+    // EXATAMENTE 5 acertos < 11 → "Não foi premiado" (faixas 15..11).
+    sentinela: [4, 6, 7, 10, 11, 14, 16, 17, 20, 23, 1, 2, 3, 5, 8],
+    min: 15,
+    mensagemErro: 'A aposta tem 14 dezenas; marque pelo menos 15.',
+  },
 ];
 
 const HOST_LOCAL = '127.0.0.1';

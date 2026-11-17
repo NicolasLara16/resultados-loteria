@@ -374,8 +374,9 @@ describe('service sobre snapshot real — estados (docs/09 §2.3)', () => {
     const draws = await fixtureDraws();
     const latest = draws[draws.length - 1];
     if (!latest) throw new Error('fixture ausente');
-    // Simula ingestão atrasada: nextDrawDate ontem, nextContest não existe.
-    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    // Simula ingestão atrasada: nextDrawDate anterior a hoje em QUALQUER fuso (a staleness
+    // vence após 23:59 BRT, então "ontem em UTC" pode ser "hoje em BRT" à noite; usa-se 2 dias).
+    const yesterday = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
     await writeSnapshot(
       [{ ...latest, nextDrawDate: yesterday, nextContest: latest.contest + 1 }],
       '1',

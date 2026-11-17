@@ -11,7 +11,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createDrawRepository } from '../../src/data/repository/read';
 import { createDrawService } from '../../src/data/service';
-import { buildE2eSnapshot, E2E_QUINA_CONTEST } from '../support/build-e2e-snapshot';
+import {
+  buildE2eSnapshot,
+  E2E_LOTOFACIL_CONTEST,
+  E2E_QUINA_CONTEST,
+} from '../support/build-e2e-snapshot';
 
 let dir: string | null = null;
 
@@ -30,6 +34,7 @@ describe('buildE2eSnapshot (B1)', () => {
     expect(result.firstContest).toBe(3080);
     expect(result.lastContest).toBe(3084);
     expect(result.quinaContest).toBe(E2E_QUINA_CONTEST);
+    expect(result.lotofacilContest).toBe(E2E_LOTOFACIL_CONTEST);
 
     const service = createDrawService(createDrawRepository(dir), {
       // Relógio injetado (injeção mínima no service, docs/09 §7): fixado
@@ -72,12 +77,26 @@ describe('buildE2eSnapshot (B1)', () => {
       expect(quina.data.numbers).toEqual([26, 30, 50, 62, 65]);
       expect(quina.data.drawDate).toBe('2026-11-10');
     }
+
+    // Lotofácil (PR D34): 1 concurso REAL (3826), mesma leitura de produção.
+    const lotofacil = await createDrawService(createDrawRepository(dir)).getByNumber(
+      'lotofacil',
+      E2E_LOTOFACIL_CONTEST,
+    );
+    expect(lotofacil.state).toBe('ok');
+    if (lotofacil.state === 'ok') {
+      expect(lotofacil.data.numbers).toEqual([
+        1, 2, 3, 5, 8, 9, 12, 13, 15, 18, 19, 21, 22, 24, 25,
+      ]);
+      expect(lotofacil.data.drawDate).toBe('2026-11-10');
+    }
   });
 
-  it('prepara o volume canônico .data-e2e (Mega + Quina) usado pelo build e pelo Playwright', async () => {
+  it('prepara o volume canônico .data-e2e (Mega + Quina + Lotofácil) usado pelo build e pelo Playwright', async () => {
     const resultado = await buildE2eSnapshot('.data-e2e');
     expect(resultado.count).toBe(5);
     expect(resultado.quinaContest).toBe(E2E_QUINA_CONTEST);
+    expect(resultado.lotofacilContest).toBe(E2E_LOTOFACIL_CONTEST);
   });
 
   it('é idempotente (mesmo sha256 no manifesto)', async () => {

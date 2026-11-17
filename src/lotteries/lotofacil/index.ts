@@ -3,8 +3,9 @@
  * bloco de dados completo (`schema`/`adapt`/`adaptCommunity`/`drawSchema`/
  * `snapshotSchema`/`assertConsistency`).
  *
- * `enabled: false` (D34): a habilitação ocorre no fechamento do PR, junto
- * com o volante/E2E do op-front.
+ * Habilitada neste PR (D34 / docs/15 §8.3): regras + oráculo, fixtures reais,
+ * schema/adapter, volante/páginas e E2E fechados. É o único toque em
+ * `src/lotteries/**` desta entrega de front-end (D34: uma modalidade por PR).
  * Domínio puro: nada de Next/React e nada de `src/data/**`.
  */
 
@@ -39,12 +40,12 @@ function adapt(raw: unknown, source: DrawSource, opts?: { nowIso?: string }): Dr
   return adaptCaixaLotofacil(raw, source, opts);
 }
 
-/** Bloco de dados completo (D32), ainda com `enabled: false` (D34). */
+/** Bloco de dados completo (D32), habilitado no PR da Lotofácil (D34). */
 export const lotofacilModule: LotteryModule = {
   id: 'lotofacil',
   slug: 'lotofacil',
   name: 'Lotofácil',
-  enabled: false,
+  enabled: true,
   theme: { token: 'lottery-lotofacil' },
   seo: {
     title: 'Lotofácil',

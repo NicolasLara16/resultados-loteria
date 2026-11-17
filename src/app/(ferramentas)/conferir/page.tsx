@@ -4,6 +4,7 @@ import { connection } from 'next/server';
 import { GameSelector } from '@/components/volante/GameSelector';
 import { Container } from '@/components/layout/Container';
 import { VOLANTE_MODALIDADES } from '@/components/volante/config';
+import { StaleBanner } from '@/components/lottery/StaleBanner';
 import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
 import { BetBoard } from '@/components/confere/BetBoard';
 import { listEnabled } from '@/lotteries/core/registry';
@@ -48,7 +49,20 @@ export default async function ConferirPage() {
           {estado.state === 'unavailable' ? (
             <UnavailableNotice reason={estado.reason} />
           ) : estado.state === 'ok' || estado.state === 'stale' ? (
-            <BetBoard lotteryId={mega.id} draw={estado.data} contest={estado.data.contest} />
+            <div>
+              {/* docs/15 §8.4 item 5: `stale` exibe o StaleBanner no conferidor
+                  também na raiz /conferir (mesma regra de /[loteria]/conferir). */}
+              {estado.state === 'stale' && (
+                <div className="mb-4">
+                  <StaleBanner
+                    reason={estado.reason}
+                    drawDate={estado.data.drawDate}
+                    expectedContest={estado.expectedContest}
+                  />
+                </div>
+              )}
+              <BetBoard lotteryId={mega.id} draw={estado.data} contest={estado.data.contest} />
+            </div>
           ) : null}
         </section>
       )}

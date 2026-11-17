@@ -96,7 +96,9 @@ describe('GET /api/resultados — tabela de entrada (docs/09 §3.1/§7)', () => 
   });
 
   it('MEGASENA e mega-sena → 404 lottery-not-found (id canônico exato, R2)', async () => {
-    for (const loteria of ['MEGASENA', 'mega-sena', 'lotofacil']) {
+    // PR 2 do 3.1-5: a Lotofácil está HABILITADA (responde concurso real);
+    // o caso de modalidade desabilitada passa a ser a Lotomania (próximo PR).
+    for (const loteria of ['MEGASENA', 'mega-sena', 'lotomania']) {
       const res = await call(loteria, '3084');
       expect(res.status, `loteria=${loteria}`).toBe(404);
       const body = (await res.json()) as { error: { code: string } };

@@ -4,10 +4,10 @@
  * contrato do docs/00 §4 em `types.ts`, com os metadados de rota/tema
  * obrigatórios e `rules`/`schema`/`adapt` opcionais até o C1.
  *
- * NESTE CICLO (3.1-A): a Mega-Sena é o módulo completo; Lotofácil, Quina e
- * Lotomania entraram com `rules` e `enabled: false` (docs/14 §4.1, D34).
- * Adicionar uma modalidade = criar `src/lotteries/<id>/`, completar o
- * módulo com `rules`/`schema`/`adapt` e registrá-lo na tabela abaixo.
+ * NESTE CICLO (3.1-B): Mega-Sena, Lotofácil, Quina e Lotomania têm o bloco de
+ * dados completo; Quina e Lotofácil habilitadas (D34). Adicionar uma modalidade
+ * = criar `src/lotteries/<id>/`, completar o módulo com `rules`/`schema`/
+ * `adapt` e registrá-lo na tabela abaixo.
  *
  * R2 (SEO): `getLottery` casa SOMENTE pelo slug de URL EXATO — sem trim e sem
  * case-insensitive — para que `/MEGA-SENA` e `/mega-sena ` nunca respondam
@@ -25,10 +25,10 @@ export type { LotteryModule, LotteryTheme } from './types';
 
 /**
  * Módulos registrados (docs/06 §1: uma modalidade = uma pasta + registro).
- * Ciclo 3.1-A: Lotofácil, Quina e Lotomania entram com `rules` e
- * `enabled: false` (D34 — habilitação só no PR completo, 3.1-5). O bloco de
- * dados (`schema`/`adapt`/…) dessas três entra na 3.1-B (N5b). R4 vale para
- * módulos ENABLED e segue fechado pela Mega.
+ * Ciclo 3.1-B: Lotofácil, Quina e Lotomania entraram com `rules` e o bloco de
+ * dados completo (`schema`/`adapt`/…, D32), com `enabled: false` (D34 —
+ * habilitação só no PR completo, 3.1-5). R4 vale para módulos ENABLED e segue
+ * fechado pela Mega, pela Quina e pela Lotofácil.
  */
 const MODULES: readonly LotteryModule[] = Object.freeze([
   Object.freeze(megaSenaModule),

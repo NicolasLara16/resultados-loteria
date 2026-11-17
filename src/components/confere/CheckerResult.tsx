@@ -113,11 +113,15 @@ export function CheckerResult({
 /**
  * Rótulo da faixa a partir do TierWin do N1 (docs/12 §1):
  * - kind 'hits': "{label} ({hits} acertos)" — label é a fonte oficial;
+ * - EXCEÇÃO (parecer adm-design): quando o label JÁ É a contagem oficial
+ *   ("15 acertos" da Lotofácil; futuro "20 acertos" da Lotomania), exibe o
+ *   label uma única vez — nunca "15 acertos (15 acertos)";
  * - kind 'extra' (Time do Coração, Mês da Sorte, trevos): exibe SOMENTE o
  *   label — faixa de extra não tem contagem de dezenas.
  */
 function rotuloFaixa(w: TierWin): string {
   if (w.kind === 'extra' || w.hits === null) return w.label;
+  if (w.label === `${w.hits} acertos`) return w.label;
   return `${w.label} (${w.hits} acertos)`;
 }
 
