@@ -3,9 +3,10 @@ import { expect, test } from '@playwright/test';
 
 /**
  * A11y (docs/05 C0, docs/15 §8.4 item 6): axe sem violações nas páginas-chave,
- * em WCAG 2.x A/AA (tags wcag2a, wcag2aa). As rotas da Quina (PR D34) são
- * varridas TAMBÉM em `colorScheme: 'dark'` — o papel do volante escurece
- * (docs/15 §8.4 item 1) e o contraste precisa continuar AA.
+ * em WCAG 2.x A/AA (tags wcag2a, wcag2aa). As rotas das modalidades
+ * habilitadas no ciclo 3.1 (Quina, Lotofácil e Lotomania) são varridas TAMBÉM
+ * em `colorScheme: 'dark'` — o papel do volante escurece (docs/15 §8.4 item 1)
+ * e o contraste precisa continuar AA.
  */
 
 async function scan(page: import('@playwright/test').Page, path: string) {
@@ -42,6 +43,10 @@ const ROTAS_AXE = [
   '/lotofacil/concurso/3826',
   '/lotofacil/historico',
   '/lotofacil/conferir',
+  '/lotomania',
+  '/lotomania/concurso/2997',
+  '/lotomania/historico',
+  '/lotomania/conferir',
   '/rota-inexistente-404',
 ];
 
@@ -53,7 +58,7 @@ test.describe('axe sem violações (C0/Fase B/C/3.1 — modo claro)', () => {
   }
 });
 
-test.describe('axe sem violações nas rotas da Quina e da Lotofácil (modo escuro)', () => {
+test.describe('axe sem violações nas rotas da Quina, da Lotofácil e da Lotomania (modo escuro)', () => {
   test.use({ colorScheme: 'dark' });
   for (const rota of [
     '/quina',
@@ -64,6 +69,10 @@ test.describe('axe sem violações nas rotas da Quina e da Lotofácil (modo escu
     '/lotofacil/concurso/3826',
     '/lotofacil/historico',
     '/lotofacil/conferir',
+    '/lotomania',
+    '/lotomania/concurso/2997',
+    '/lotomania/historico',
+    '/lotomania/conferir',
   ]) {
     test(`sem violações no dark em ${rota}`, async ({ page }) => {
       await scan(page, rota);

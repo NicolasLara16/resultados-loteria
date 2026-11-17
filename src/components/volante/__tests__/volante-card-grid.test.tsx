@@ -16,7 +16,25 @@ function scaffold(id: string) {
   return cfg;
 }
 const FIXTURE_MEGA = scaffold('megasena');
-const FIXTURE_LOTOMANIA = scaffold('lotomania');
+
+/** Andaime LITERAL de teste (a Lotomania saiu do config.ts no PR 3, D42). */
+const FIXTURE_LOTOMANIA: import('../config').VolanteScaffoldConfig = {
+  id: 'lotomania',
+  slug: 'lotomania',
+  name: 'Lotomania',
+  resumo: '50 dezenas fixas de 00 a 99',
+  universe: { min: 0, max: 99 },
+  grid: { rows: 10, cols: 10 },
+  pick: { min: 50, max: 50 },
+  gameSize: 50,
+  extra: null,
+  price: {
+    baseCents: 300,
+    validFrom: '2026-11-12',
+    sourceUrl: 'https://loterias.caixa.gov.br/wps/portal/loterias/landing/lotomania',
+  },
+  theme: { token: 'lotomania' },
+};
 
 function markupGrid(cfg = FIXTURE_MEGA, selected: number[] = []) {
   return limpar(

@@ -150,6 +150,25 @@ describe('CheckerResult (docs/10 §3.6, D9/D14/D20)', () => {
     expect(html).not.toContain('14 acertos (14 acertos)');
   });
 
+  it('faixa do ZERADO ("0 acertos") também NÃO duplica o rótulo (Lotomania, D46)', () => {
+    // Aposta premiada no zerado: hits 0 e a faixa 7 premia 1 cota (o hits do
+    // outcome é 0, mas a aposta É premiada — caso único da Lotomania).
+    const html = markup(
+      fixtureOutcome({
+        hits: 0,
+        wins: [
+          { tier: 1, kind: 'hits', hits: 20, label: '20 acertos', count: 0, unitPrizeCents: null },
+          { tier: 7, kind: 'hits', hits: 0, label: '0 acertos', count: 1, unitPrizeCents: 0 },
+        ],
+        estimatedTotalCents: 0,
+      }),
+    );
+    // Premiada: 1 cota na faixa do zerado — nunca "0 acertos (0 acertos)".
+    expect(html).toContain('0 acertos: 1 cota');
+    expect(html).not.toContain('0 acertos (0 acertos)');
+    expect(html).not.toContain('Não foi premiado neste concurso');
+  });
+
   it('nome e tema vêm da apresentação (docs/15 §8.1 item 4, sem fallback Mega)', () => {
     const html = limpar(
       renderToStaticMarkup(

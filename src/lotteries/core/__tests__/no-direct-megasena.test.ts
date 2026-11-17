@@ -35,4 +35,19 @@ describe('D32 / N5a: despacho pelo registry sem import direto de megasena', () =
       expect(content, `${file} não pode importar megasena diretamente`).not.toMatch(directImportRe);
     }
   });
+
+  it('Ciclo 3.2-3: idem para Dupla Sena, Timemania e Dia de Sorte (despacho só pelo registry)', () => {
+    const files = [
+      ...collectTsFiles(join(process.cwd(), 'src', 'data')),
+      join(process.cwd(), 'scripts', 'ingest.ts'),
+    ];
+    const directImportRe =
+      /(?:from|import)\s+['"][^'"]*(?:duplasena|timemania|diadesorte)[^'"]*['"]/;
+    for (const file of files) {
+      const content = readFileSync(file, 'utf8');
+      expect(content, `${file} não pode importar módulo de modalidade diretamente`).not.toMatch(
+        directImportRe,
+      );
+    }
+  });
 });

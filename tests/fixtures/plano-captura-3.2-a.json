@@ -1,0 +1,23 @@
+[
+  { "file": "tests/fixtures/duplasena/3030.caixa.json", "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/duplasena/3030" },
+  { "file": "tests/fixtures/duplasena/3030.guidi.json", "url": "https://api.guidi.dev.br/loteria/duplasena/3030" },
+  { "file": "tests/fixtures/duplasena/3030.loteriascaixa.json", "url": "https://loteriascaixa-api.herokuapp.com/api/duplasena/3030" },
+  { "file": "tests/fixtures/duplasena/1.caixa.json", "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/duplasena/1" },
+  { "file": "tests/fixtures/duplasena/ultimo.caixa.json", "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/duplasena" },
+  { "file": "tests/fixtures/duplasena/ultimo.guidi.json", "url": "https://api.guidi.dev.br/loteria/duplasena/ultimo" },
+  { "file": "tests/fixtures/duplasena/ultimo.loteriascaixa.json", "url": "https://loteriascaixa-api.herokuapp.com/api/duplasena/latest" },
+  { "file": "tests/fixtures/timemania/2466.caixa.json", "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/timemania/2466" },
+  { "file": "tests/fixtures/timemania/2466.guidi.json", "url": "https://api.guidi.dev.br/loteria/timemania/2466" },
+  { "file": "tests/fixtures/timemania/2466.loteriascaixa.json", "url": "https://loteriascaixa-api.herokuapp.com/api/timemania/2466" },
+  { "file": "tests/fixtures/timemania/1.caixa.json", "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/timemania/1" },
+  { "file": "tests/fixtures/timemania/ultimo.caixa.json", "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/timemania" },
+  { "file": "tests/fixtures/timemania/ultimo.guidi.json", "url": "https://api.guidi.dev.br/loteria/timemania/ultimo" },
+  { "file": "tests/fixtures/timemania/ultimo.loteriascaixa.json", "url": "https://loteriascaixa-api.herokuapp.com/api/timemania/latest" },
+  { "file": "tests/fixtures/diadesorte/1344.caixa.json", "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/diadesorte/1344" },
+  { "file": "tests/fixtures/diadesorte/1344.guidi.json", "url": "https://api.guidi.dev.br/loteria/diadesorte/1344" },
+  { "file": "tests/fixtures/diadesorte/1344.loteriascaixa.json", "url": "https://loteriascaixa-api.herokuapp.com/api/diadesorte/1344" },
+  { "file": "tests/fixtures/diadesorte/1.caixa.json", "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/diadesorte/1" },
+  { "file": "tests/fixtures/diadesorte/ultimo.caixa.json", "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/diadesorte" },
+  { "file": "tests/fixtures/diadesorte/ultimo.guidi.json", "url": "https://api.guidi.dev.br/loteria/diadesorte/ultimo" },
+  { "file": "tests/fixtures/diadesorte/ultimo.loteriascaixa.json", "url": "https://loteriascaixa-api.herokuapp.com/api/diadesorte/latest" }
+]

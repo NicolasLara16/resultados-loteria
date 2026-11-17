@@ -48,6 +48,12 @@ interface EstadosVolante {
   /** Cota premiada determinística do estado conferido (distinção do estado 3). */
   cotaConferida: string;
   limite: number;
+  /** Nº de células do volante (100 na Lotomania). */
+  celulas: number;
+  /** Mensagem do estado 4 (Limite): no pick FIXO (Lotomania 50/50) o motor
+   *  diz "Jogo válido. Pronto para conferir." — o estado é distinto pelas
+   *  50 dezenas marcadas e pelas 50 restantes em aria-disabled. */
+  mensagemLimite: string;
 }
 
 const MODALIDADES: readonly EstadosVolante[] = [
@@ -61,6 +67,8 @@ const MODALIDADES: readonly EstadosVolante[] = [
     mensagemParcial: 'A aposta tem 3 dezenas; marque pelo menos 5.',
     cotaConferida: 'Quina (5 acertos): 1 cota',
     limite: 15,
+    celulas: 80,
+    mensagemLimite: 'Limite de 15 dezenas atingido',
   },
   {
     slug: 'lotofacil',
@@ -72,6 +80,31 @@ const MODALIDADES: readonly EstadosVolante[] = [
     mensagemParcial: 'A aposta tem 10 dezenas; marque pelo menos 15.',
     cotaConferida: '15 acertos: 1 cota',
     limite: 20,
+    celulas: 25,
+    mensagemLimite: 'Limite de 20 dezenas atingido',
+  },
+  {
+    slug: 'lotomania',
+    // 2997 sorteia 20 das 100 dezenas. Conferido PREMIADO: 17 sorteadas +
+    // 33 de fora → EXATAMENTE 17 acertos (faixa 4, R$ 268,68). Estado
+    // "válido" sem prêmio: 14 sorteadas + 36 de fora → 14 acertos (buraco).
+    concurso: [
+      3, 9, 10, 11, 13, 17, 21, 30, 34, 35, 39, 45, 70, 73, 76, 78, 79, 1, 2, 4, 5, 6, 7, 8, 12, 14,
+      15, 16, 18, 19, 20, 22, 23, 24, 25, 26, 27, 28, 29, 31, 32, 33, 36, 37, 38, 40, 41, 42, 43,
+      44,
+    ],
+    valido: [
+      3, 9, 10, 11, 13, 17, 21, 30, 34, 35, 39, 45, 70, 73, 1, 2, 4, 5, 6, 7, 8, 12, 14, 15, 16, 18,
+      19, 20, 22, 23, 24, 25, 26, 27, 28, 29, 31, 32, 33, 36, 37, 38, 40, 41, 42, 43, 44, 46, 47,
+      48,
+    ],
+    parciais: [3, 9, 10, 11, 13, 17, 21, 30, 34, 35],
+    // pick 50–50: a mensagem canônica do motor é "marque exatamente 50".
+    mensagemParcial: 'A aposta tem 10 dezenas; marque exatamente 50.',
+    cotaConferida: '17 acertos: 1 cota',
+    limite: 50,
+    celulas: 100,
+    mensagemLimite: 'Jogo válido. Pronto para conferir.',
   },
 ];
 
@@ -88,7 +121,7 @@ test.describe('capturas visuais do volante (claro/escuro × 360/1280)', () => {
         }) => {
           await page.setViewportSize({ width: largura, height: largura === 360 ? 640 : 800 });
           const sufixo = `${largura}-${escuro ? 'escuro' : 'claro'}`;
-          await abrir(page, escuro, `/${mod.slug}/conferir`, mod.slug === 'quina' ? 80 : 25);
+          await abrir(page, escuro, `/${mod.slug}/conferir`, mod.celulas);
 
           // 1. Vazio
           await capturar(page, `${mod.slug}-vazio-${sufixo}.png`);
@@ -112,7 +145,7 @@ test.describe('capturas visuais do volante (claro/escuro × 360/1280)', () => {
             page,
             Array.from({ length: mod.limite }, (_, i) => i + 1),
           );
-          await expect(page.getByText(`Limite de ${mod.limite} dezenas atingido`)).toBeVisible();
+          await expect(page.getByText(mod.mensagemLimite).first()).toBeVisible();
           await capturar(page, `${mod.slug}-limite-${sufixo}.png`);
 
           // 5. Conferido PREMIADO (distinto do estado 3): cotas por faixa +

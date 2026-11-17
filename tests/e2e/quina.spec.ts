@@ -119,7 +119,9 @@ test.describe('Quina — conferidor (regras de 5 a 15 dezenas)', () => {
     await expect(page.locator('aside[aria-label="Seu jogo"] b').first()).toHaveText('15');
   });
 
-  test('GameSelector: Mega, Quina e Lotofácil linkáveis; demais "em breve"', async ({ page }) => {
+  test('GameSelector: Mega, Quina, Lotofácil e Lotomania linkáveis; demais "em breve"', async ({
+    page,
+  }) => {
     await page.goto('/quina/conferir');
     const nav = page.getByRole('navigation', { name: 'Modalidades do conferidor' });
     await expect(nav.locator('a[href="/mega-sena/conferir"]')).toBeVisible();
@@ -127,7 +129,10 @@ test.describe('Quina — conferidor (regras de 5 a 15 dezenas)', () => {
     // PR 2 do 3.1-5: a Lotofácil perde o "em breve" e ganha link nativo.
     await expect(nav.locator('a[href="/lotofacil/conferir"]')).toBeVisible();
     await expect(nav.getByText(/Lotofácil · em breve/)).toHaveCount(0);
-    await expect(nav.getByText(/Lotomania · em breve/)).toBeVisible();
+    // PR 3 do 3.1-5: a Lotomania perde o "em breve" e ganha link nativo.
+    await expect(nav.locator('a[href="/lotomania/conferir"]')).toBeVisible();
+    await expect(nav.getByText(/Lotomania · em breve/)).toHaveCount(0);
+    await expect(nav.getByText(/Dupla Sena · em breve/)).toBeVisible();
   });
 
   test('concurso inexistente via ?concurso=N mostra aviso com link', async ({ page }) => {

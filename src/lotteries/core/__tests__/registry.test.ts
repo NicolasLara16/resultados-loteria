@@ -10,13 +10,13 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import type { LotteryModule } from '../types';
+import type { LotteryModule, TierRule } from '../types';
 import { getById, getLottery, hasDataBlock, listAll, listEnabled, listWithData } from '../registry';
 
 describe('registry (C0: metadados de rota/tema)', () => {
-  it('listEnabled devolve Mega-Sena + Lotofácil + Quina (PRs D34 de habilitação)', () => {
+  it('listEnabled devolve Mega-Sena + Lotofácil + Quina + Lotomania (PRs D34 de habilitação)', () => {
     const enabled = listEnabled();
-    expect(enabled.map((m) => m.id)).toEqual(['megasena', 'lotofacil', 'quina']);
+    expect(enabled.map((m) => m.id)).toEqual(['megasena', 'lotofacil', 'quina', 'lotomania']);
     expect(enabled[0]?.slug).toBe('mega-sena');
     expect(enabled[0]?.name).toBe('Mega-Sena');
     expect(enabled[0]?.theme.token).toBe('lottery-mega-sena');
@@ -27,10 +27,21 @@ describe('registry (C0: metadados de rota/tema)', () => {
     expect(enabled[2]?.slug).toBe('quina');
     expect(enabled[2]?.name).toBe('Quina');
     expect(enabled[2]?.theme.token).toBe('lottery-quina');
+    expect(enabled[3]?.slug).toBe('lotomania');
+    expect(enabled[3]?.name).toBe('Lotomania');
+    expect(enabled[3]?.theme.token).toBe('lottery-lotomania');
   });
 
-  it('Ciclo 3.1-B: as 4 modalidades têm bloco de dados (Quina e Lotofácil habilitadas neste ciclo)', () => {
-    const comBloco = new Set(['megasena', 'lotofacil', 'quina', 'lotomania']);
+  it('Ciclo 3.1-B/3.2-3: as 7 modalidades registradas têm bloco de dados', () => {
+    const comBloco = new Set([
+      'megasena',
+      'lotofacil',
+      'quina',
+      'lotomania',
+      'duplasena',
+      'timemania',
+      'diadesorte',
+    ]);
     for (const lottery of listAll()) {
       expect(lottery.rules).toBeDefined();
       expect(lottery.rules?.id).toBe(lottery.id);
@@ -49,11 +60,14 @@ describe('registry (C0: metadados de rota/tema)', () => {
       'lotofacil',
       'quina',
       'lotomania',
+      'duplasena',
+      'timemania',
+      'diadesorte',
     ]);
-    // Estado de habilitação (D34): a Lotomania CONTINUA desabilitada neste
-    // ciclo (o estado da Lotofácil é do PR de habilitação dela, e a Quina já
-    // passou pelo próprio PR).
-    expect(getById('lotomania')?.enabled).toBe(false);
+    // Estado de habilitação (D34): a Lotomania foi HABILITADA no PR 3 do
+    // 3.1-5 (o estado da Lotofácil é do PR de habilitação dela, e a Quina já
+    // passou pelo próprio PR); as 3 do 3.2 seguem desabilitadas até o 3.2-5.
+    expect(getById('lotomania')?.enabled).toBe(true);
   });
 
   it('Ciclo 3.1-A: as 3 novas são configuradas pelo docs/12 §2.2', () => {
@@ -76,6 +90,63 @@ describe('registry (C0: metadados de rota/tema)', () => {
       .map((t) => (t.kind === 'hits' ? t.hits : null));
     expect(hits).toEqual([20, 19, 18, 17, 16, 15, 0]);
     expect(hits).toHaveLength(7);
+  });
+
+  it('Ciclo 3.2-3: as 3 novas têm bloco de dados completo e seguem enabled:false (D34)', () => {
+    const comBloco = ['duplasena', 'timemania', 'diadesorte'] as const;
+    const byId = new Map(listAll().map((m) => [m.id, m]));
+    for (const id of comBloco) {
+      const mod = byId.get(id);
+      expect(mod, id).toBeDefined();
+      expect(mod?.enabled).toBe(false); // D34: habilitação só no PR completo (3.2-5)
+      expect(mod?.rules?.id).toBe(id);
+      expect(hasDataBlock(mod!)).toBe(true);
+      expect(mod?.schema).toBeDefined();
+      expect(mod?.adapt).toBeDefined();
+      expect(mod?.adaptCommunity).toBeDefined();
+      expect(mod?.drawSchema).toBeDefined();
+      expect(mod?.snapshotSchema).toBeDefined();
+      expect(mod?.assertConsistency).toBeDefined();
+      // getLottery (rotas públicas) NUNCA devolve módulo desabilitado:
+      expect(getLottery(mod!.slug)).toBeUndefined();
+    }
+  });
+
+  it('Ciclo 3.2-1: configuração das 3 novas pelo docs/12 §2.2', () => {
+    const byId = new Map(listAll().map((m) => [m.id, m]));
+    const dupla = byId.get('duplasena');
+    const time = byId.get('timemania');
+    const dia = byId.get('diadesorte');
+    // Dupla Sena: universo 1–50, aposta 6–15, faixas por sorteio (draw 1 e 2).
+    expect(dupla?.rules?.universe).toEqual({ min: 1, max: 50 });
+    expect(dupla?.rules?.pick).toEqual({ min: 6, max: 15 });
+    expect(dupla?.rules?.price.value).toBe(300);
+    expect(
+      dupla?.rules?.prizeTiers.filter(
+        (t): t is Extract<TierRule, { kind: 'hits' }> => t.kind === 'hits',
+      ),
+    ).toHaveLength(8);
+    expect(
+      dupla?.rules?.prizeTiers.filter(
+        (t): t is Extract<TierRule, { kind: 'hits' }> => t.kind === 'hits' && t.draw === 1,
+      ),
+    ).toHaveLength(4);
+    expect(
+      dupla?.rules?.prizeTiers.filter(
+        (t): t is Extract<TierRule, { kind: 'hits' }> => t.kind === 'hits' && t.draw === 2,
+      ),
+    ).toHaveLength(4);
+    // Timemania: aposta fixa 10–10, sorteio 7, extra team 1–80 obrigatório.
+    expect(time?.rules?.pick).toEqual({ min: 10, max: 10 });
+    expect(time?.rules?.drawSize).toBe(7);
+    expect(time?.rules?.price.value).toBe(350);
+    expect(time?.rules?.extra?.kind).toBe('team');
+    // Dia de Sorte: universo 1–31, aposta 7–15, extra month 1–12 obrigatório.
+    expect(dia?.rules?.universe).toEqual({ min: 1, max: 31 });
+    expect(dia?.rules?.pick).toEqual({ min: 7, max: 15 });
+    expect(dia?.rules?.price.value).toBe(250);
+    expect(dia?.rules?.extra?.kind).toBe('month');
+    expect(dia?.rules?.extra?.universe).toEqual({ min: 1, max: 12 });
   });
 
   it('R4 (docs/12 §3): enabled ⇒ bloco de dados completo (D32) e rules.id === id', () => {
@@ -136,6 +207,68 @@ describe('registry (C0: metadados de rota/tema)', () => {
     expect(draw.numbers).toHaveLength(20); // "00" → 0 (D13): universo 0..99
   });
 
+  it('3.2-3: getById expõe o bloco de dados e o adapt despacha a fixture real da Dupla Sena', () => {
+    const mod = getById('duplasena');
+    expect(mod?.schema).toBeDefined();
+    expect(mod?.adapt).toBeDefined();
+    expect(mod?.adaptCommunity).toBeDefined();
+
+    const dir = join(process.cwd(), 'tests', 'fixtures', 'duplasena');
+    const raw = JSON.parse(readFileSync(join(dir, '3030.caixa.json'), 'utf8')) as unknown;
+    const meta = JSON.parse(readFileSync(join(dir, '3030.caixa.meta.json'), 'utf8')) as {
+      fetchedAt: string;
+    };
+    const draw = mod!.adapt!(raw, {
+      kind: 'caixa-oficial',
+      url: 'https://servicebus2.caixa.gov.br/portaldeloterias/api/duplasena/3030',
+      fetchedAt: meta.fetchedAt,
+      verifiedOfficial: true,
+    });
+    expect(draw.lottery).toBe('duplasena');
+    expect(draw.contest).toBe(3030);
+    expect(draw.numbers).toHaveLength(6);
+    expect(draw.secondNumbers).toHaveLength(6); // 2º sorteio fail-closed (P16)
+  });
+
+  it('3.2-3: getById despacha as fixtures reais da Timemania e da Dia de Sorte', () => {
+    const time = getById('timemania');
+    const rawTime = JSON.parse(
+      readFileSync(
+        join(process.cwd(), 'tests', 'fixtures', 'timemania', '2466.caixa.json'),
+        'utf8',
+      ),
+    ) as unknown;
+    const drawTime = time!.adapt!(rawTime, {
+      kind: 'caixa-oficial',
+      url: 'https://servicebus2.caixa.gov.br/portaldeloterias/api/timemania/2466',
+      fetchedAt: '2026-11-17T10:07:20-03:00',
+      verifiedOfficial: true,
+    });
+    expect(drawTime.lottery).toBe('timemania');
+    expect(drawTime.contest).toBe(2466);
+    expect(drawTime.numbers).toHaveLength(7);
+    // P15/F7: time como rótulo normalizado, id 0 = sentinela "sem mapeamento".
+    expect(drawTime.extra).toEqual({ kind: 'team', id: 0, label: 'GUARANI /SP' });
+
+    const dia = getById('diadesorte');
+    const rawDia = JSON.parse(
+      readFileSync(
+        join(process.cwd(), 'tests', 'fixtures', 'diadesorte', '1344.caixa.json'),
+        'utf8',
+      ),
+    ) as unknown;
+    const drawDia = dia!.adapt!(rawDia, {
+      kind: 'caixa-oficial',
+      url: 'https://servicebus2.caixa.gov.br/portaldeloterias/api/diadesorte/1344',
+      fetchedAt: '2026-11-17T10:08:00-03:00',
+      verifiedOfficial: true,
+    });
+    expect(drawDia.lottery).toBe('diadesorte');
+    expect(drawDia.contest).toBe(1344);
+    expect(drawDia.numbers).toHaveLength(7);
+    expect(drawDia.extra).toEqual({ kind: 'month', id: 3, label: 'Março' }); // D15
+  });
+
   it('R2: getLottery casa SOMENTE pelo slug de URL exato', () => {
     expect(getLottery('mega-sena')?.id).toBe('megasena');
     expect(getLottery('mega-sena')?.name).toBe('Mega-Sena');
@@ -155,17 +288,20 @@ describe('registry (C0: metadados de rota/tema)', () => {
     // (uso interno: API/CLI filtram por `enabled`), mas NUNCA por getLottery:
     expect(getById('lotofacil')?.enabled).toBe(true); // habilitada no PR 2 do 3.1-5
     expect(getById('quina')?.enabled).toBe(true); // habilitada no PR 1 do 3.1-5
-    expect(getById('lotomania')?.enabled).toBe(false);
+    expect(getById('lotomania')?.enabled).toBe(true); // habilitada no PR 3 do 3.1-5
+    expect(getById('duplasena')?.enabled).toBe(false); // próxima do ciclo (D34)
     expect(getById('mega-sena')).toBeUndefined(); // id ≠ slug
     expect(getById('lotofácil')).toBeUndefined(); // sem normalização
   });
 
   it('modalidade não habilitada ou inexistente devolve undefined', () => {
-    // Lotofácil e Quina estão habilitadas (PRs 1 e 2 do 3.1-5); Lotomania não.
+    // Lotofácil, Quina e Lotomania estão habilitadas (PRs 1–3 do 3.1-5);
+    // Dupla Sena, Timemania, Dia de Sorte e +Milionária ainda não (D34).
     expect(getLottery('lotofacil')?.id).toBe('lotofacil');
     expect(getLottery('lotofácil')).toBeUndefined();
-    expect(getLottery('lotomania')).toBeUndefined(); // próximo PR (D34)
+    expect(getLottery('lotomania')?.id).toBe('lotomania'); // PR 3 do 3.1-5
     expect(getLottery('quina')?.id).toBe('quina');
+    expect(getLottery('dupla-sena')).toBeUndefined(); // próxima do ciclo
     expect(getLottery('')).toBeUndefined();
   });
 

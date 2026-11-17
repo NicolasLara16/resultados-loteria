@@ -82,6 +82,14 @@ describe('sitemap — filtro D35 (docs/12 §5.4)', () => {
     expect(entradas.find((e) => e.url === '/lotofacil/concurso/3826')?.lastModified).toBe(
       '2026-11-10',
     );
+    // Lotomania (PR 3 do 3.1-5): mesma regra, com o concurso real 2997.
+    expect(urls).toContain('/lotomania');
+    expect(urls).toContain('/lotomania/conferir');
+    expect(urls).toContain('/lotomania/historico');
+    expect(urls).toContain('/lotomania/concurso/2997');
+    expect(entradas.find((e) => e.url === '/lotomania/concurso/2997')?.lastModified).toBe(
+      '2026-11-09',
+    );
     // Página 1 do histórico paginado NÃO duplica (canonical é /historico).
     expect(urls.some((u) => u.includes('/historico/pagina/'))).toBe(false);
   });

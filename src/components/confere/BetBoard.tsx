@@ -7,7 +7,7 @@ import { VolanteCard } from '@/components/volante/VolanteCard';
 import { getApresentacaoById } from '@/components/volante/config';
 import { NumberGrid } from './NumberGrid';
 import { CheckerResult } from './CheckerResult';
-import { getRulesForClient } from './rules-client';
+import { getRulesForClient, getMirrorForClient } from './rules-client';
 import { completarSelecao, limparSelecao } from './selecao';
 import { formatBRLFromCents, formatInt } from '@/components/lottery/format';
 import { betProgress, countGames, surpresinha } from '@/lotteries/core/check';
@@ -53,6 +53,9 @@ function randomIntInclusive(min: number, max: number): number {
  */
 export function BetBoard({ lotteryId, draw, contest }: BetBoardProps) {
   const rules: LotteryRules | undefined = useMemo(() => getRulesForClient(lotteryId), [lotteryId]);
+  // Aposta-espelho (docs/12 §2.5 / docs/15 §6.1): função pura da modalidade
+  // que a tem (Lotomania). A UI nunca calcula o complemento (D42).
+  const espelhar = useMemo(() => getMirrorForClient(lotteryId), [lotteryId]);
   const apresentacao = getApresentacaoById(lotteryId);
   const themeToken = apresentacao?.theme.token ?? 'mega-sena';
   const lotteryName = apresentacao?.name ?? lotteryId;
@@ -165,10 +168,27 @@ export function BetBoard({ lotteryId, draw, contest }: BetBoardProps) {
             type="button"
             onClick={() => setSelected((atual) => completarSelecao(atual, pick.min, universe))}
             disabled={limitReached}
-            className="inline-flex min-h-11 items-center justify-center rounded-xl border-[1.5px] border-border bg-surface px-4 text-sm font-semibold text-text hover:border-accent disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-2"
+            className={`inline-flex min-h-11 items-center justify-center rounded-xl border-[1.5px] border-border bg-surface px-4 text-sm font-semibold text-text hover:border-accent disabled:cursor-not-allowed disabled:opacity-50${espelhar ? '' : ' sm:col-span-2'}`}
           >
             Completar jogo
           </button>
+          {espelhar && (
+            <button
+              type="button"
+              // A espelho pressupõe a aposta completa (docs/12 §2.5): só com as
+              // `pick.min` dezenas válidas; o complemento volta sempre válido.
+              disabled={!pronto}
+              onClick={() => {
+                setErroValidacao(null);
+                const aposta: Bet = { numbers: selected };
+                const espelho = espelhar(aposta);
+                setSelected(espelho.numbers);
+              }}
+              className="inline-flex min-h-11 items-center justify-center rounded-xl border-[1.5px] border-border bg-surface px-4 text-sm font-semibold text-text hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Aposta-espelho
+            </button>
+          )}
         </div>
       </VolanteCard>
 

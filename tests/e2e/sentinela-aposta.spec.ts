@@ -3,8 +3,9 @@ import { expect, type Page, test } from '@playwright/test';
 /**
  * MEDIO-2 (reavaliação do auditor-seg — cobertura completa): sentinela de
  * PRIVACIDADE da aposta nas ROTAS DE CONFERÊNCIA, estendida no PR da Quina
- * (docs/15 §8.4 item 6): `/conferir`, `/mega-sena/conferir` e
- * `/quina/conferir`.
+ * (docs/15 §8.4 item 6) e no PR da Lotomania (PR 3 do 3.1-5): `/conferir`,
+ * `/mega-sena/conferir`, `/quina/conferir`, `/lotofacil/conferir` e
+ * `/lotomania/conferir`.
  *
  * Em todas: navegação de DOCUMENTO a partir da home, marcação de uma aposta
  * sentinela REAL (dezenas que NÃO são as do concurso do snapshot → 0 acertos)
@@ -72,6 +73,20 @@ const ROTAS: readonly RotaConfig[] = [
     sentinela: [4, 6, 7, 10, 11, 14, 16, 17, 20, 23, 1, 2, 3, 5, 8],
     min: 15,
     mensagemErro: 'A aposta tem 14 dezenas; marque pelo menos 15.',
+  },
+  {
+    rota: '/lotomania/conferir',
+    hub: '/lotomania',
+    // 2997 sorteia 20 das 100 dezenas; as faixas premiam em 0 e 15–20 acertos
+    // (P14). Sentinela determinística: 14 sorteadas + 36 de fora → EXATAMENTE
+    // 14 acertos → nenhuma faixa (o buraco 1–14 do docs/12 §2.5).
+    sentinela: [
+      3, 9, 10, 11, 13, 17, 21, 30, 34, 35, 39, 45, 70, 73, 1, 2, 4, 5, 6, 7, 8, 12, 14, 15, 16, 18,
+      19, 20, 22, 23, 24, 25, 26, 27, 28, 29, 31, 32, 33, 36, 37, 38, 40, 41, 42, 43, 44, 46, 47,
+      48,
+    ],
+    min: 50,
+    mensagemErro: 'A aposta tem 49 dezenas; marque exatamente 50.',
   },
 ];
 

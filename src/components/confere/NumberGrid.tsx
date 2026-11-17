@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 
 import { vizinhoGrade } from '@/components/confere/selecao';
+import { dezenasDoVolante } from '@/components/volante/config';
 import { VolanteCell } from '@/components/volante/VolanteCell';
 
 export interface NumberGridProps {
@@ -69,7 +70,10 @@ export function NumberGrid({
     onToggleNumber(n);
   }
 
-  const dezenas = Array.from({ length: totalNumbers }, (_, i) => universe.min + i);
+  // Ordem VISUAL do bilhete (docs/11 §3.1/§7): 1..max e, na Lotomania
+  // (universe.min === 0), o "00" fecha a cartela. Regras continuam em 0..99
+  // (D13) — a posição do 00 é apresentação (D42, dezenasDoVolante).
+  const dezenas = dezenasDoVolante(universe);
 
   return (
     <div

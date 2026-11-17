@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { dezenasDoVolante, eScaffold, getApresentacaoById, VOLANTE_MODALIDADES } from '../config';
 import { jogosEquivalentes, precoEmCentavos } from '../precificar';
+import { lotomaniaRules } from '@/lotteries/lotomania/rules';
 
 /** Andaime das modalidades ainda sem `rules` no cliente (D42). */
 function scaffold(id: string) {
@@ -58,21 +59,33 @@ describe('config estrutural do volante (docs/11 §3.1 + docs/12 §2.2 + D42)', (
     expect(eScaffold(lotofacil)).toBe(false);
   });
 
+  it('D42 (PR 3): a Lotomania é SÓ apresentação — regras vêm do rules.ts', () => {
+    const lotomania = getApresentacaoById('lotomania')!;
+    expect(lotomania).toEqual({
+      id: 'lotomania',
+      slug: 'lotomania',
+      name: 'Lotomania',
+      resumo: '50 dezenas fixas de 00 a 99',
+      grid: { rows: 10, cols: 10 },
+      theme: { token: 'lotomania' },
+    });
+    expect(lotomania).not.toHaveProperty('universe');
+    expect(lotomania).not.toHaveProperty('pick');
+    expect(lotomania).not.toHaveProperty('gameSize');
+    expect(lotomania).not.toHaveProperty('price');
+    expect(eScaffold(lotomania)).toBe(false);
+    // Fonte única (D42): o preço e os limites vivem no rules.ts versionado.
+    expect(lotomaniaRules.price.value).toBe(300);
+    expect(lotomaniaRules.pick).toEqual({ min: 50, max: 50 });
+  });
+
   it('preços do ANDAIME vêm da tabela versionada (centavos, validFrom e sourceUrl)', () => {
-    for (const id of [
-      'megasena',
-      'lotomania',
-      'duplasena',
-      'timemania',
-      'diadesorte',
-      'maismilionaria',
-    ]) {
+    for (const id of ['megasena', 'duplasena', 'timemania', 'diadesorte', 'maismilionaria']) {
       const cfg = scaffold(id);
       expect(cfg.price.validFrom).toBe('2026-11-12');
       expect(cfg.price.sourceUrl).toContain('loterias.caixa.gov.br');
     }
     expect(scaffold('megasena').price.baseCents).toBe(600);
-    expect(scaffold('lotomania').price.baseCents).toBe(300);
     expect(scaffold('duplasena').price.baseCents).toBe(300);
     expect(scaffold('timemania').price.baseCents).toBe(350);
     expect(scaffold('diadesorte').price.baseCents).toBe(250);
@@ -82,7 +95,7 @@ describe('config estrutural do volante (docs/11 §3.1 + docs/12 §2.2 + D42)', (
   it('geometria e faixas do andaime batem com o docs/11 §3.1', () => {
     expect(getApresentacaoById('lotofacil')?.grid).toEqual({ rows: 5, cols: 5 });
     expect(getApresentacaoById('quina')?.grid).toEqual({ rows: 8, cols: 10 });
-    expect(scaffold('lotomania').pick).toEqual({ min: 50, max: 50 });
+    expect(getApresentacaoById('lotomania')?.grid).toEqual({ rows: 10, cols: 10 });
     expect(scaffold('timemania').pick).toEqual({ min: 10, max: 10 });
     expect(scaffold('maismilionaria').extra).toEqual({
       kind: 'trevos',
@@ -117,7 +130,7 @@ describe('config estrutural do volante (docs/11 §3.1 + docs/12 §2.2 + D42)', (
   });
 
   it('dezenasDoVolante(universe): Lotomania põe o 00 no FIM (apresentação)', () => {
-    const dezenas = dezenasDoVolante(scaffold('lotomania').universe);
+    const dezenas = dezenasDoVolante(lotomaniaRules.universe);
     expect(dezenas).toHaveLength(100);
     expect(dezenas[0]).toBe(1);
     expect(dezenas.at(-1)).toBe(0);
@@ -148,11 +161,13 @@ describe('precificar PROVISÓRIO (docs/11 §4.1; substituído pelo countGames do
     ).toBe(210 * 600);
   });
 
-  it('Lotomania e Timemania: preço fixo (1 jogo) na quantidade fixa', () => {
-    const lotomania = scaffold('lotomania');
-    const cinquenta = Array.from({ length: 50 }, (_, i) => i);
-    expect(jogosEquivalentes(lotomania, cinquenta)).toBe(1);
-    expect(precoEmCentavos(lotomania, cinquenta)).toBe(300);
+  it('Timemania: preço fixo (1 jogo) na quantidade fixa (a Lotomania saiu do andaime, D42)', () => {
+    const timemania = scaffold('timemania');
+    const dez = Array.from({ length: 10 }, (_, i) => i + 1);
+    expect(jogosEquivalentes(timemania, dez)).toBe(1);
+    expect(precoEmCentavos(timemania, dez)).toBe(350);
+    // A Lotomania agora é conferida pelo motor via rules (countGames = 1).
+    expect(lotomaniaRules.pick).toEqual({ min: 50, max: 50 });
   });
 
   it('+Milionária: C(n,6) × C(t,2) (7 dezenas + 3 trevos = 21 jogos)', () => {

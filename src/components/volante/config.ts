@@ -20,9 +20,9 @@
  * 5. RESTAM neste arquivo só dados de APRESENTAÇÃO: id/slug/name,
  *    `grid` (geometria do docs/15 §6.1: Quina 8×10, Lotofácil 5×5,
  *    Lotomania 10×10 — presentación, não regra), `theme.token` e `blocked`.
- * Feito: Quina (PR 1) e Lotofácil (PR 2). Até o rules.ts da modalidade
- * chegar, o andaime segue como está — NADA aqui é habilitado por conta
- * própria: o registry decide (`enabled`, D34).
+ * Feito: Quina (PR 1), Lotofácil (PR 2) e Lotomania (PR 3). Até o rules.ts da
+ * modalidade chegar, o andaime segue como está — NADA aqui é habilitado por
+ * conta própria: o registry decide (`enabled`, D34).
  *
  * Preços: SEMPRE da tabela versionada (centavos D27, validFrom + sourceUrl da
  * verificação de 12/11/2026), com o aviso "a CAIXA prevalece" na exibição.
@@ -148,16 +148,13 @@ export const VOLANTE_MODALIDADES: readonly VolanteModalityConfig[] = Object.free
     theme: { token: 'quina' },
   },
   {
+    // PR Lotomania (D42): SÓ apresentação. universe/pick/gameSize/price vêm de
+    // `src/lotteries/lotomania/rules.ts` (via getRulesForClient) no BetBoard.
     id: 'lotomania',
     slug: 'lotomania',
     name: 'Lotomania',
     resumo: '50 dezenas fixas de 00 a 99',
-    universe: { min: 0, max: 99 },
     grid: { rows: 10, cols: 10 },
-    pick: { min: 50, max: 50 },
-    gameSize: 50,
-    extra: null,
-    price: preco(300, 'lotomania'),
     theme: { token: 'lotomania' },
   },
   {

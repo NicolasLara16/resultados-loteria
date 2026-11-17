@@ -96,4 +96,34 @@ describe('NumberGrid (volante interativo, visual do protótipo + docs/10 §3.2/�
     expect(html).toContain('opacity-60');
     expect(html.split('disabled=""').length - 1).toBeGreaterThanOrEqual(60);
   });
+
+  it('Lotomania (universe 0..99): 100 células e o "00" no FIM do bilhete (docs/11 §3.1/§7)', () => {
+    const html = markup({
+      universe: { min: 0, max: 99 },
+      totalNumbers: 100,
+      themeToken: 'lotomania',
+    });
+    expect(html.split('role="checkbox"').length - 1).toBe(100);
+    expect(html).toContain('theme-lotomania');
+    // Ordem visual: a PRIMEIRA célula é a 01 e a ÚLTIMA é a 00 (D13: o domínio
+    // continua 0..99 — a posição do 00 é apresentação).
+    const primeira = html.indexOf('aria-label="Dezena 1"');
+    const ultima = html.indexOf('aria-label="Dezena 00"');
+    expect(primeira).toBeGreaterThan(-1);
+    expect(ultima).toBeGreaterThan(-1);
+    expect(ultima).toBeGreaterThan(primeira);
+    expect(html.lastIndexOf('>00<')).toBeGreaterThan(html.lastIndexOf('>99<'));
+  });
+
+  it('Lotomania: rótulo do 00 é "Dezena 00" (docs/11 §8.2) e o estado fica no aria-checked', () => {
+    const html = markup({
+      universe: { min: 0, max: 99 },
+      totalNumbers: 100,
+      selectedNumbers: [0],
+      themeToken: 'lotomania',
+    });
+    expect(html).toContain('aria-label="Dezena 00"');
+    expect(html).not.toContain('aria-label="Dezena 0"');
+    expect(html).toContain('aria-checked="true"');
+  });
 });

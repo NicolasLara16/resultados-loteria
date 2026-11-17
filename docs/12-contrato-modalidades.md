@@ -323,6 +323,30 @@ O contrato não muda; mudam só os pontos de despacho.
 
 **Total:** cerca de 45–55 GETs, ou **≈ 5 min** a 1 req/5 s. F8 depende da janela do sorteio.
 
+### 6.1 F7 — registro da tentativa (17/11/2026, ciclo 3.2-2; DECISÃO DO MANAGER: pendência)
+
+Execução do op-logica (autorizada pelo manager, até 2 GETs manuais; 1 usado):
+
+- **GET 1:** `https://loterias.caixa.gov.br/wps/portal/loterias/landing/timemania`
+  → HTTP **200**, redirect para `https://loterias.caixa.gov.br/Paginas/Timemania.aspx`,
+  83.330 bytes, `fetchedAt ≈ 2026-11-17T10:10:27-03:00`,
+  `sha256 = 81f997fb717b31f80087c4511d215f4bba4969d266f4b64518f7647a75e56aba`
+  (corpo mantido fora do repositório; nada foi gravado em `tests/fixtures/`).
+- **Resultado:** a página **NÃO traz a lista dos 80 times**. A seção
+  "Times do coração" apenas referencia fontes EXTERNAS no domínio
+  `caixa.gov.br`, **fora da lista de URLs do docs/01 §7**:
+  1. `https://www.caixa.gov.br/site/Paginas/downloads.aspx#categoria_606` — "Ranking do 'Time do Coração' - Timemania" (página de downloads);
+  2. `http://www.caixa.gov.br/Downloads/loterias-timemania/ca-timemania-painel-052022.pdf` — PDF "Times do coração da Timemania" (painel datado **05/2022**, em `http`).
+- **Decisão do manager (17/11/2026):** **NÃO autorizar** esses GETs — o PDF é
+  um painel de 05/2022 (não é a lista vigente; nunca apresentar dado
+  desatualizado como oficial), está em `http` (a CLI endurecida exige
+  `https:`) e `www.caixa.gov.br/Downloads` fica fora da allowlist do docs/01
+  (incluir host novo é decisão de segurança que vai ao usuário). **F7 fecha
+  como PENDÊNCIA (P15 segue aberta):** a Timemania continua `enabled: false`
+  (D34), sem `teams.ts` e sem lista de times; o F7 será reavaliado em outro
+  ciclo. Os GETs autorizados de resultados da Timemania (F1–F6) foram
+  executados normalmente (7 payloads + 7 `.meta.json` em `tests/fixtures/timemania/`; conferido pelo adm-eng em 17/11/2026).
+
 Nenhuma fixture de E2E extra é necessária: um snapshot de 1 concurso, gerado pelo store a partir de F1, é contíguo e vale para o E2E de cada modalidade.
 
 ## 7. Backfill (L7 continua SUSPENSO)
@@ -416,7 +440,7 @@ O protótipo usa dados de demonstração. Na versão real, cada item abaixo sai 
 | P2 (estendida) | Formato do rateio parcial nunca observado, agora em 8 modalidades | Alto | Continua fail-closed; F8 numa noite de sorteio de modalidade diária | op-logica / manager (aval) |
 | P3 → P18 | `indicadorConcursoEspecial` só foi confirmado na Mega (1 = normal, 2 = especial) | Médio | F5. Até lá, `special = false` fora da Mega e o campo bruto fica preservado | op-logica |
 | **P14** | ~~Faixas da Lotomania: o docs/07 diz 20–15 + 0, o pedido cita 16–20 + 0~~ | **RESOLVIDO (3.1-A):** o `listaRateioPremio` real (fixture `lotomania/2997.caixa.json`) tem **7 faixas — 20, 19, 18, 17, 16, 15 e 0 acertos** (tiers 1–7). O docs/07 estava certo. Concursos antigos: 6 faixas, zerado = faixa 6 (`lotomania/1`) — adapter na 3.1-B | Resolvido |
-| **P15** | Lista oficial dos 80 times da Timemania (ids e rótulos) inexistente no repositório | **Bloqueia a Timemania** | F7, com aval do manager. Nada de lista montada de memória | manager / op-logica |
+| **P15** | Lista oficial dos 80 times da Timemania (ids e rótulos) inexistente no repositório | **Bloqueia a Timemania** | F7 tentada em 17/11/2026 (ciclo 3.2-2, §6.1): 1 GET manual na página oficial (HTTP 200) — a página NÃO traz a lista e apenas linka fontes em `caixa.gov.br` (fora do docs/01; painel PDF datado 05/2022). **Manager optou por não autorizar esses GETs: F7 fechou como PENDÊNCIA**; reavaliar em outro ciclo. Nada de lista montada de memória | manager / op-logica |
 | **P16** | Número `faixa` de cada tier por modalidade (sorteio da Dupla, faixas de time e mês, faixa 0 da Lotomania) | **RESOLVIDO para Lotofácil, Quina e Lotomania (3.1-A):** tiers = `faixa` do `listaRateioPremio` real — Lotofácil 1–5 (15/14/13/12/11), Quina 1–4 (5/4/3/2), Lotomania 1–7 (20/19/18/17/16/15/0). Fixtures: `lotofacil/3826`, `quina/7164`, `lotomania/2997`. Restam Dupla/Timemania/Dia de Sorte/+Milionária (3.2/3.3) | op-logica |
 | **P17** | Regulamento: contagem de prêmios de mês em aposta múltipla (D33) e combinações dezenas × trevos permitidas na +Milionária | Médio | Conferir a página oficial (docs/07 já cita as fontes) antes de habilitar | op-logica |
 | **P19** | Formato de `trevosSorteados` no payload bruto da CAIXA (strings ou números) | Médio | F1 da +Milionária | op-logica |

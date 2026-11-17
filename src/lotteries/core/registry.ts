@@ -4,8 +4,10 @@
  * contrato do docs/00 §4 em `types.ts`, com os metadados de rota/tema
  * obrigatórios e `rules`/`schema`/`adapt` opcionais até o C1.
  *
- * NESTE CICLO (3.1-B): Mega-Sena, Lotofácil, Quina e Lotomania têm o bloco de
- * dados completo; Quina e Lotofácil habilitadas (D34). Adicionar uma modalidade
+ * NESTE CICLO (3.2): as 7 modalidades registradas têm o bloco de dados
+ * completo (D32); Mega-Sena, Quina, Lotofácil e Lotomania habilitadas (D34);
+ * Dupla Sena, Timemania e Dia de Sorte com `enabled: false` até o PR de
+ * habilitação (3.2-5). Adicionar uma modalidade
  * = criar `src/lotteries/<id>/`, completar o módulo com `rules`/`schema`/
  * `adapt` e registrá-lo na tabela abaixo.
  *
@@ -20,6 +22,9 @@ import { megaSenaModule } from '../megasena';
 import { lotofacilModule } from '../lotofacil';
 import { quinaModule } from '../quina';
 import { lotomaniaModule } from '../lotomania';
+import { duplaSenaModule } from '../duplasena';
+import { timemaniaModule } from '../timemania';
+import { diaDeSorteModule } from '../diadesorte';
 
 export type { LotteryModule, LotteryTheme } from './types';
 
@@ -35,6 +40,12 @@ const MODULES: readonly LotteryModule[] = Object.freeze([
   Object.freeze(lotofacilModule),
   Object.freeze(quinaModule),
   Object.freeze(lotomaniaModule),
+  // Ciclo 3.2 (docs/14 §4.2): Dupla Sena, Timemania e Dia de Sorte entraram
+  // com `rules` (3.2-1) e o bloco de dados (3.2-3), ainda `enabled: false`
+  // (D34; R4 não se aplica a módulos desabilitados).
+  Object.freeze(duplaSenaModule),
+  Object.freeze(timemaniaModule),
+  Object.freeze(diaDeSorteModule),
 ]);
 
 /** Modalidades habilitadas (cópia; usada por navegação/sitemap). */

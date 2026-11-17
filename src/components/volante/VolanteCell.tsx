@@ -41,7 +41,9 @@ export function VolanteCell({
       type="button"
       role="checkbox"
       aria-checked={marked}
-      aria-label={`Dezena ${number}`}
+      // docs/11 §8.2: na Lotomania o rótulo do 00 é "Dezena 00" (evita a
+      // confusão auditiva com o número 100); nas demais, cardinal natural.
+      aria-label={number === 0 ? 'Dezena 00' : `Dezena ${number}`}
       aria-disabled={ariaDesabilitada || undefined}
       disabled={disabled}
       tabIndex={tabIndex}

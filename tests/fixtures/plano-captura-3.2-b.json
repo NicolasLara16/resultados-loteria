@@ -1,0 +1,4 @@
+[
+  { "file": "tests/fixtures/diadesorte/1343.caixa.json", "url": "https://servicebus2.caixa.gov.br/portaldeloterias/api/diadesorte/1343" },
+  { "file": "tests/fixtures/duplasena/historico.locate.json", "url": "https://loteriascaixa-api.herokuapp.com/api/duplasena", "locate": true, "maxBytes": 8000000 }
+]

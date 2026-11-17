@@ -37,6 +37,7 @@ test.describe('Isolamento D21: conferidor sempre em documento novo', () => {
     { destino: '/mega-sena/conferir', menu: 'Mega-Sena' },
     { destino: '/quina/conferir', menu: 'Quina' },
     { destino: '/lotofacil/conferir', menu: 'Lotofácil' },
+    { destino: '/lotomania/conferir', menu: 'Lotomania' },
   ];
   for (const { destino, menu } of ROTAS) {
     test(`entrada por CTA na home → ${destino} (documento novo)`, async ({ page }) => {
@@ -136,6 +137,7 @@ test.describe('Privacidade de rede no conferidor (D3/D21)', () => {
     '/mega-sena/conferir',
     '/quina/conferir',
     '/lotofacil/conferir',
+    '/lotomania/conferir',
   ]) {
     test(`nenhum terceiro carrega em ${destino}`, async ({ page }) => {
       const hosts = new Set<string>();

@@ -56,7 +56,10 @@ export function Ball({
     <span
       className={classes}
       role="img"
-      aria-label={`Dezena ${number}${hit ? ', acerto da aposta' : ''}`}
+      // Parecer adm-design (BAIXA, PR da Lotomania): o 00 é exibido como
+      // "Dezena 00" (padrão do docs/11 §8.2, evita a confusão auditiva com o
+      // número 100); nas demais modalidades o número cardinal natural.
+      aria-label={`Dezena ${number === 0 ? '00' : number}${hit ? ', acerto da aposta' : ''}`}
     >
       {padDezena(number)}
       {orderIndex !== undefined && (

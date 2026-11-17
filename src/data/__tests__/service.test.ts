@@ -82,8 +82,10 @@ describe('fixture repository (docs/09 §8)', () => {
   });
 
   it('outra modalidade → snapshot-missing (falha fechada)', async () => {
+    // Ciclo 3.2-3: a Dupla Sena AGORA tem bloco de dados e fixtures — o
+    // exemplo de modalidade sem adapter passa a ser a Super Sete (sem módulo).
     const repo = createFixtureRepository();
-    const outcome = await repo.read('duplasena');
+    const outcome = await repo.read('supersete');
     expect(outcome).toEqual({ ok: false, reason: 'snapshot-missing' });
   });
 

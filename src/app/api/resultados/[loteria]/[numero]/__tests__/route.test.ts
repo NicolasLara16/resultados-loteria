@@ -95,15 +95,30 @@ describe('GET /api/resultados — tabela de entrada (docs/09 §3.1/§7)', () => 
     }
   });
 
-  it('MEGASENA e mega-sena → 404 lottery-not-found (id canônico exato, R2)', async () => {
-    // PR 2 do 3.1-5: a Lotofácil está HABILITADA (responde concurso real);
-    // o caso de modalidade desabilitada passa a ser a Lotomania (próximo PR).
-    for (const loteria of ['MEGASENA', 'mega-sena', 'lotomania']) {
+  it('MEGASENA, mega-sena e timemania → 404 lottery-not-found (id canônico exato, R2)', async () => {
+    // PR 3 do 3.1-5: a Lotomania está HABILITADA (responde concurso real);
+    // o caso de modalidade desabilitada passa a ser a Timemania (próximo ciclo).
+    for (const loteria of ['MEGASENA', 'mega-sena', 'timemania']) {
       const res = await call(loteria, '3084');
       expect(res.status, `loteria=${loteria}`).toBe(404);
       const body = (await res.json()) as { error: { code: string } };
       expect(body.error.code).toBe('lottery-not-found');
     }
+  });
+
+  it('lotomania habilitada → 200 com o concurso real 2997 do snapshot', async () => {
+    const res = await call('lotomania', '2997');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      draw: { contest: number; numbers: number[]; prizes: { tier: number }[] };
+    };
+    expect(body.draw.contest).toBe(2997);
+    // "00" → 0 (D13); 20 dezenas sorteadas em ordem crescente.
+    expect(body.draw.numbers).toHaveLength(20);
+    expect(body.draw.numbers[0]).toBe(3);
+    expect(body.draw.numbers.at(-1)).toBe(98);
+    // D46: 7 faixas do rateio real (20..15 acertos + zerado).
+    expect(body.draw.prizes.map((p) => p.tier)).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 
   it('concurso inexistente → 404 contest-not-found com lastContest (cache 60)', async () => {

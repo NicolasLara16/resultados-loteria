@@ -30,6 +30,11 @@ export interface CaixaPayloadFactoryOptions<TTipo extends string> {
   drawSize: number;
   secondDraw?: boolean;
   trevos?: boolean;
+  /**
+   * Tamanho de `dezenasSorteadasOrdemSorteio` (padrão = `drawSize`). A Dupla
+   * Sena traz 12 entradas — a ordem física dos DOIS sorteios concatenados.
+   */
+  ordemSize?: number;
 }
 
 /**
@@ -45,7 +50,10 @@ export function makeCaixaPayloadSchema<TTipo extends string>(
     numero: z.number().int().min(1).max(999_999),
     dataApuracao: DataBRSchema,
     listaDezenas: z.array(DezenaSchema).length(opts.drawSize),
-    dezenasSorteadasOrdemSorteio: z.array(DezenaSchema).length(opts.drawSize).nullish(),
+    dezenasSorteadasOrdemSorteio: z
+      .array(DezenaSchema)
+      .length(opts.ordemSize ?? opts.drawSize)
+      .nullish(),
     listaDezenasSegundoSorteio: opts.secondDraw
       ? z.array(DezenaSchema).length(opts.drawSize)
       : z.array(DezenaSchema).nullish(),
@@ -127,6 +135,13 @@ export interface DrawSchemaFactoryOptions<TId extends LotteryId> {
   secondDraw?: boolean;
   trevos?: boolean;
   extraKind?: 'team' | 'month';
+  /**
+   * Mínimo aceito para `extra.id` (padrão 1). A Timemania usa 0 como
+   * SENTINELA "time sem mapeamento" (P15/F7 pendente): até existir a lista
+   * oficial dos 80 times, o adapter grava o rótulo normalizado do payload e
+   * `id: 0`, e a conferência por time fica bloqueada (fail-closed, D15).
+   */
+  extraIdMin?: number;
 }
 
 const IsoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -148,7 +163,10 @@ export function makeDrawSchema<TId extends LotteryId>(opts: DrawSchemaFactoryOpt
     ? z
         .looseObject({
           kind: z.literal(opts.extraKind),
-          id: z.number().int().min(1),
+          id: z
+            .number()
+            .int()
+            .min(opts.extraIdMin ?? 1),
           label: z.string().min(1).max(200),
         })
         .nullable()

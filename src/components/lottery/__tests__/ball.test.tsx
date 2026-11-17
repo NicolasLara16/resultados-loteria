@@ -34,6 +34,22 @@ describe('Ball (componente atômico puro)', () => {
     expect(html).not.toContain('aria-label="Dezena 06"');
   });
 
+  it('parecer adm-design (BAIXA): o 00 da Lotomania é lido como "Dezena 00" (docs/11 §8.2)', () => {
+    const html = markup({ number: 0 });
+    expect(html).toContain('aria-label="Dezena 00"');
+    // Nunca "Dezena 0" (sem o zero à esquerda, confusão com 100) nem
+    // "Dezena 000" (dígito triplo).
+    expect(html).not.toContain('aria-label="Dezena 0"');
+    expect(html).not.toContain('aria-label="Dezena 000"');
+    // Exibição visual continua com 2 dígitos (D13).
+    expect(html).toContain('>00<');
+  });
+
+  it('acerto do 00 também fica "Dezena 00, acerto da aposta"', () => {
+    const html = markup({ number: 0, hit: true });
+    expect(html).toContain('aria-label="Dezena 00, acerto da aposta"');
+  });
+
   it('tamanhos sm/md/lg mapeiam para as classes dos tokens', () => {
     expect(markup({ number: 1, size: 'sm' })).toContain('h-7 w-7');
     expect(markup({ number: 1, size: 'md' })).toContain('h-9 w-9');

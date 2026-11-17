@@ -14,6 +14,7 @@ import { createDrawService } from '../../src/data/service';
 import {
   buildE2eSnapshot,
   E2E_LOTOFACIL_CONTEST,
+  E2E_LOTOMANIA_CONTEST,
   E2E_QUINA_CONTEST,
 } from '../support/build-e2e-snapshot';
 
@@ -35,6 +36,7 @@ describe('buildE2eSnapshot (B1)', () => {
     expect(result.lastContest).toBe(3084);
     expect(result.quinaContest).toBe(E2E_QUINA_CONTEST);
     expect(result.lotofacilContest).toBe(E2E_LOTOFACIL_CONTEST);
+    expect(result.lotomaniaContest).toBe(E2E_LOTOMANIA_CONTEST);
 
     const service = createDrawService(createDrawRepository(dir), {
       // Relógio injetado (injeção mínima no service, docs/09 §7): fixado
@@ -90,13 +92,29 @@ describe('buildE2eSnapshot (B1)', () => {
       ]);
       expect(lotofacil.data.drawDate).toBe('2026-11-10');
     }
+
+    // Lotomania (PR 3 do 3.1-5): 1 concurso REAL (2997), mesma leitura de
+    // produção. "00" → 0 (D13); 7 faixas do rateio real (D46).
+    const lotomania = await createDrawService(createDrawRepository(dir)).getByNumber(
+      'lotomania',
+      E2E_LOTOMANIA_CONTEST,
+    );
+    expect(lotomania.state).toBe('ok');
+    if (lotomania.state === 'ok') {
+      expect(lotomania.data.numbers).toEqual([
+        3, 9, 10, 11, 13, 17, 21, 30, 34, 35, 39, 45, 70, 73, 76, 78, 79, 81, 82, 98,
+      ]);
+      expect(lotomania.data.drawDate).toBe('2026-11-09');
+      expect(lotomania.data.prizes.map((p) => p.tier)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    }
   });
 
-  it('prepara o volume canônico .data-e2e (Mega + Quina + Lotofácil) usado pelo build e pelo Playwright', async () => {
+  it('prepara o volume canônico .data-e2e (Mega + Quina + Lotofácil + Lotomania) usado pelo build e pelo Playwright', async () => {
     const resultado = await buildE2eSnapshot('.data-e2e');
     expect(resultado.count).toBe(5);
     expect(resultado.quinaContest).toBe(E2E_QUINA_CONTEST);
     expect(resultado.lotofacilContest).toBe(E2E_LOTOFACIL_CONTEST);
+    expect(resultado.lotomaniaContest).toBe(E2E_LOTOMANIA_CONTEST);
   });
 
   it('é idempotente (mesmo sha256 no manifesto)', async () => {

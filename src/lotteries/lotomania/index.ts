@@ -2,8 +2,9 @@
  * Módulo da Lotomania (docs/12 §3, D32/D34): metadados de rota/tema + `rules`
  * + `mirrorBet` (Ciclo 3.1-A) + bloco de dados completo (Ciclo 3.1-B:
  * `schema`/`adapt`/`adaptCommunity`/`drawSchema`/`snapshotSchema`/
- * `assertConsistency`). `enabled: false` (D34): a habilitação só ocorre no PR
- * completo (volante, páginas e E2E do op-front), na 3.1-5.
+ * `assertConsistency`). `enabled: true` (PR 3 do 3.1-5, D34): habilitada com o
+ * pacote completo — volante por `rules` (grade 10×10, "00" no fim), páginas,
+ * snapshot de E2E do concurso 2997 e suíte E2E/axe/sentinela (op-front).
  *
  * Domínio puro: nada de Next/React e nada de `src/data/**`.
  */
@@ -39,12 +40,12 @@ function adapt(raw: unknown, source: DrawSource, opts?: { nowIso?: string }): Dr
   return adaptCaixaLotomania(raw, source, opts);
 }
 
-/** Bloco de dados completo (D32), ainda com `enabled: false` (D34). */
+/** Bloco de dados completo (D32), habilitado no PR 3 do 3.1-5 (D34). */
 export const lotomaniaModule: LotteryModule = {
   id: 'lotomania',
   slug: 'lotomania',
   name: 'Lotomania',
-  enabled: false,
+  enabled: true,
   theme: { token: 'lottery-lotomania' },
   seo: {
     title: 'Lotomania',
