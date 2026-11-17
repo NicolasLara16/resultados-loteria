@@ -50,7 +50,23 @@ export interface CliOptions {
   /** SOMENTE TESTES: fontes/base injetadas para o servidor local (nunca env). */
   sources?: SourceId[];
   sourceBases?: SourceBases;
+  /**
+   * SOMENTE TESTES: atraso entre GETs do catch-up (padrão real: 5000 ms —
+   * regra 7 da equipe e D30). Os testes injetam um no-op para não atrasar a
+   * suíte e para ASSERTIR o espaçamento.
+   */
+  delayMs?: (ms: number) => Promise<void>;
+  /** SOMENTE TESTES: limite de atraso (gap) do catch-up. Padrão 50 (docs/17 §2.2). */
+  catchUpGapLimit?: number;
 }
+
+/** Espaçamento entre GETs do catch-up (regra 7 da equipe; D30): 1 req/5 s. */
+export const CATCH_UP_SPACING_MS = 5_000;
+/** Limite de atraso do catch-up (docs/17 §2.2): acima disso, gap-too-large. */
+export const CATCH_UP_GAP_LIMIT = 50;
+
+const defaultDelayMs = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
 
 export type FetchFn = (url: string) => Promise<FetchResult>;
 
@@ -60,6 +76,21 @@ export const defaultFetch: FetchFn = (url) => fetchSourceJson(url);
 /** URL por fonte (docs/09 §4.3): montada só com constantes + número inteiro. */
 export type SourceBases = Partial<Record<SourceId, string>>;
 
+/**
+ * Caminho de "último concurso" por fonte (docs/01 §1/§3.1; corrigido em
+ * 17/11/2026 após sonda real: a CAIXA responde o último em `/api/<id>`;
+ * a guidi exige `/loteria/<id>/ultimo` (sem o sufixo devolve corpo vazio) e a
+ * loteriascaixa exige `/api/<id>/latest` (sem o sufixo devolve o HISTÓRICO
+ * COMPLETO, ~3,5 MB, que estoura o limite de 1 MB). Todos os caminhos já
+ * estão na allowlist fixa de cada fonte — nada novo é liberado.
+ */
+const LATEST_PATH_SUFFIX: Readonly<Record<SourceId, string>> = Object.freeze({
+  caixaPrimary: '',
+  caixaSecondary: '',
+  communityGuidi: '/ultimo',
+  communityLoteriasApi: '/latest',
+});
+
 export function buildSourceUrl(
   source: SourceId,
   lottery: LotteryId,
@@ -67,7 +98,8 @@ export function buildSourceUrl(
   bases: SourceBases = {},
 ): string {
   const base = bases[source] ?? ALLOWED_SOURCES[source];
-  return `${base}/${lottery}${contest === null ? '' : `/${contest}`}`;
+  const suffix = contest === null ? LATEST_PATH_SUFFIX[source] : `/${contest}`;
+  return `${base}/${lottery}${suffix}`;
 }
 
 /** Adaptador por fonte e modalidade via registry (D32; espelho loteriascaixa tem formato próprio). */
@@ -369,9 +401,60 @@ export async function runLatest(
     });
     return EXIT_OK;
   }
-  const from = Math.max(lastSaved + 1, newest - 19); // máx. 20 por execução
+
+  // BOOTSTRAP (docs/17 §2.2): snapshot vazio (sem backfill, D36) → grava SÓ o
+  // concurso mais novo (1 concurso, contíguo por definição). Corrige a
+  // pendência "auto.no_snapshot → use backfill".
+  if (existing.draws.length === 0) {
+    log('ingest.bootstrap', {
+      lottery: options.lottery,
+      newest,
+      note: 'snapshot vazio: bootstrap de 1 concurso (nao e backfill, D36 suspenso)',
+    });
+    const outcome = await persist(options, log, [latest.draw]);
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode: outcome.exitCode,
+    });
+    return outcome.exitCode;
+  }
+
+  // CATCH-UP CONTÍGUO (C5, docs/17 §2.2): a partir de lastSaved + 1, SEM
+  // pular para newest − 19 — o store recusaria a lacuna (D23). Até 20
+  // concursos por execução; o restante fica para os ticks seguintes. Atraso
+  // maior que o limite (padrão 50) para e reporta `gap-too-large` (aí cabe
+  // ao manager liberar backfill, D36).
+  const gapLimit = options.catchUpGapLimit ?? CATCH_UP_GAP_LIMIT;
+  const gap = newest - lastSaved;
+  if (gap > gapLimit) {
+    log('ingest.gap_too_large', {
+      lottery: options.lottery,
+      lastSaved,
+      newest,
+      gap,
+      limit: gapLimit,
+      note: 'catch-up nao inicia: gerente liberar backfill (D36)',
+    });
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode: EXIT_SNAPSHOT_CORRUPT, // integridade do snapshot exige intervenção humana
+    });
+    return EXIT_SNAPSHOT_CORRUPT;
+  }
+  const from = lastSaved + 1;
+  const to = Math.min(newest, from + 19); // ≤ 20 por execução
   const pending: Draw[] = [];
-  for (let n = from; n <= newest; n++) {
+  const delay = options.delayMs ?? defaultDelayMs;
+  for (let n = from; n <= to; n++) {
+    await delay(CATCH_UP_SPACING_MS); // 1 req/5 s (regra 7; D30)
     const fetched = await fetchContest(
       fetchFn,
       options.lottery,
@@ -740,9 +823,12 @@ export async function runVerify(options: CliOptions): Promise<number> {
 }
 
 /**
- * `auto`: a cada 10 min — `latest` só na janela do dia de `nextDrawDate`
- * (20:00–23:59, ou 11:00–14:00 aos domingos), mais refresh/reconcile se houver
- * pendências. Fora da janela: nada e sai 0 (D17).
+ * `auto`: a cada 10 min — `latest` na janela do dia de `nextDrawDate`
+ * (20:00–23:59, ou 11:00–14:00 aos domingos), catch-up se a janela for
+ * perdida ou `nextDrawDate` estiver ausente (C4, docs/17 §2.2), bootstrap de
+ * 1 concurso com snapshot vazio, e refresh/reconcile de pendências após a
+ * janela. Antes da janela: nada e sai 0 (D17; o planejador da A3 assume o
+ * calendário completo).
  */
 export async function runAuto(
   options: CliOptions,
@@ -785,39 +871,29 @@ export async function runAuto(
     const inWindow =
       localDate === last.nextDrawDate &&
       ((hour >= 20 && hour <= 23) || (weekday === 0 && hour >= 11 && hour <= 13));
-    if (!inWindow) {
-      log('auto.out_of_window', {
+    if (inWindow) {
+      return await runLatestThenRefreshReconcile(options, fetchFn);
+    }
+    if (localDate > last.nextDrawDate) {
+      // C4 (docs/17 §2.2): janela PERDIDA (worker fora do ar, fonte fora a
+      // noite toda, resultado publicado após 23:59, sorteio adiado) →
+      // CATCH-UP em vez de sair sem fazer nada; o concurso novo é achado
+      // no dia seguinte. O planejador da A3 assume o ritmo (backoff).
+      log('auto.catch_up', {
         lottery: options.lottery,
+        reason: 'window_missed',
         localDate,
-        hour,
         nextDrawDate: last.nextDrawDate,
       });
-      log('ingest.summary', {
-        added: 0,
-        updated: 0,
-        partial: 0,
-        unverified: 0,
-        durationMs: 0,
-        exitCode: EXIT_OK,
-      });
-      return EXIT_OK;
+      return await runLatest(options, fetchFn);
     }
-  } else if (last) {
-    // Sem nextDrawDate: fora da janela por definição (evita requisições à toa).
-    log('auto.no_next_draw_date', { lottery: options.lottery });
-    log('ingest.summary', {
-      added: 0,
-      updated: 0,
-      partial: 0,
-      unverified: 0,
-      durationMs: 0,
-      exitCode: EXIT_OK,
-    });
-    return EXIT_OK;
-  } else {
-    log('auto.no_snapshot', {
+    // Antes da janela (ou no dia, antes das 20h/11h): nada (D17; a
+    // verificação diária das 09:00 entra no planejador da A3).
+    log('auto.out_of_window', {
       lottery: options.lottery,
-      note: 'use backfill (com liberacao do manager)',
+      localDate,
+      hour,
+      nextDrawDate: last.nextDrawDate,
     });
     log('ingest.summary', {
       added: 0,
@@ -828,8 +904,27 @@ export async function runAuto(
       exitCode: EXIT_OK,
     });
     return EXIT_OK;
+  } else if (last) {
+    // C4: sem nextDrawDate no payload → CATCH-UP (não "saia sem fazer nada"):
+    // `latest` acha o concurso novo mesmo sem agenda declarada.
+    log('auto.catch_up', { lottery: options.lottery, reason: 'no_next_draw_date' });
+    return await runLatest(options, fetchFn);
+  } else {
+    // C4/bootstrap: snapshot vazio → bootstrap de 1 concurso (docs/17 §2.2;
+    // NÃO é backfill, D36 suspenso — o catch-up contíguo cobre o histórico).
+    log('auto.bootstrap', {
+      lottery: options.lottery,
+      note: 'snapshot vazio: bootstrap de 1 concurso (docs/17 §2.2)',
+    });
+    return await runLatest(options, fetchFn);
   }
+}
 
+/** Caminho da janela: `latest` + refresh-partial + reconcile (como antes). */
+async function runLatestThenRefreshReconcile(
+  options: CliOptions,
+  fetchFn: FetchFn,
+): Promise<number> {
   let code = await runLatest(options, fetchFn);
   if (code === EXIT_OK) {
     code = await runRefreshPartial(options, fetchFn);

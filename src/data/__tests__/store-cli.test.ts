@@ -634,6 +634,7 @@ function options(dataDir: string): CliOptions {
     dryRun: false,
     sources: ['caixaPrimary'],
     sourceBases: { caixaPrimary: baseUrl },
+    delayMs: async () => {}, // teste: sem atraso real entre GETs (assert em teste próprio)
   };
 }
 
@@ -897,10 +898,10 @@ describe('CLI — auto com janela D17 (now simulado)', () => {
     expect(readExisting(dir, 'megasena').draws.map((d) => d.contest)).toEqual([3084]);
   });
 
-  it('sem snapshot: auto não faz nada (backfill exige liberação)', async () => {
+  it('sem snapshot: auto faz BOOTSTRAP de 1 concurso (docs/17 §2.2; não é backfill)', async () => {
     const code = await runAuto(options(dir), localFetch(respondWith('3084.caixa.json')));
     expect(code).toBe(0);
-    expect(readExisting(dir, 'megasena').draws).toEqual([]);
+    expect(readExisting(dir, 'megasena').draws.map((d) => d.contest)).toEqual([3084]);
   });
 });
 

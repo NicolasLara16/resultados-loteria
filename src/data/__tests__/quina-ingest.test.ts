@@ -138,6 +138,7 @@ describe('Quina 3.1-B: snapshot F1, fixture repository e CLI latest (HTTP mockad
         nowIso: '2026-11-11T10:00:00-03:00',
         sources: ['caixaPrimary'],
         sourceBases: { caixaPrimary: baseUrl },
+        delayMs: async () => {}, // teste: sem atraso real entre GETs
       },
       fetchLocal,
     );
