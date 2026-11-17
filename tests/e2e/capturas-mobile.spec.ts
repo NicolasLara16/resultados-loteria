@@ -37,7 +37,9 @@ import {
 
 test.skip(process.env.CAPTURAS_MOBILE !== '1', 'Evidência mobile: rode com CAPTURAS_MOBILE=1');
 
-const SAIDA = join('test-results', 'capturas-mobile');
+// Evidências FORA de test-results/ (que o Playwright LIMPA a cada run —
+// o gerente perdeu 250 PNGs assim): gravam em evidencias/capturas-mobile/.
+const SAIDA = join('evidencias', 'capturas-mobile');
 // MV2 (docs/19 §6.5): 360×640, 390×844 e PAISAGEM 640×360, claro e escuro.
 const COMBOS = [
   { largura: 360, altura: 640, esquema: 'claro' },
