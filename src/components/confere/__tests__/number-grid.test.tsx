@@ -34,9 +34,12 @@ describe('NumberGrid (volante interativo, visual do protótipo + docs/10 §3.2/�
     // a altura de 36px fica só no desktop (sm:).
     expect(html).toContain('aspect-square');
     expect(html).toContain('min-h-6');
-    expect(html).toContain('sm:min-h-9');
-    // MV2-05: gap de 3px no mobile (células ~30px@360) e 6px no desktop.
-    expect(html).toContain('gap-[3px] sm:gap-1.5');
+    // MV2-05 + correção adm-design M2 (paisagem): células maiores a partir de
+    // 768px (md:), mantendo ~30px no mobile (36px no desktop/tablet).
+    expect(html).toContain('md:min-h-9');
+    // MV2-05 + correção adm-design M2 (paisagem): gap de 3px no mobile
+    // (células ~30px@360) e 6px a partir de 768px (md:).
+    expect(html).toContain('gap-[3px] md:gap-1.5');
   });
 
   it('tema da grade é dinâmico (nunca theme-mega-sena fixo)', () => {

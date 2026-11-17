@@ -62,7 +62,7 @@ export function ContestNavGoto({ firstContest, lastContest, baseUrl }: ContestNa
           max={lastContest}
           step={1}
           aria-describedby={erro ? 'contestnav-goto-erro' : undefined}
-          className="h-11 w-28 rounded-lg border border-border bg-surface px-3 text-sm tabular-nums text-text"
+          className="h-11 w-28 rounded-lg border border-border bg-surface px-3 text-base tabular-nums text-text"
         />
         <button
           type="submit"

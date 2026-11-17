@@ -233,6 +233,44 @@ test.describe('volante de cada modalidade nos 5 estados (mobile)', () => {
   }
 });
 
+/**
+ * Capturas do ACORDEÃO "Entrada Rápida" ABERTO (parecer adm-design M2,
+ * BAIXA 1) + verificação MV2-08: o input tem fonte >= 16px (anti-zoom iOS).
+ */
+test.describe('capturas da Entrada Rápida aberta (MV2-05c/08)', () => {
+  test.beforeAll(() => {
+    mkdirSync(SAIDA, { recursive: true });
+  });
+
+  for (const { largura, altura, esquema } of [
+    { largura: 360, altura: 640, esquema: 'claro' },
+    { largura: 360, altura: 640, esquema: 'escuro' },
+    { largura: 390, altura: 844, esquema: 'claro' },
+    { largura: 390, altura: 844, esquema: 'escuro' },
+  ] as const) {
+    test(`entrada rápida aberta — ${largura}×${altura} ${esquema}`, async ({ page }) => {
+      await page.setViewportSize({ width: largura, height: altura });
+      await page.emulateMedia({ colorScheme: esquema === 'escuro' ? 'dark' : 'light' });
+      await abrir(page, '/lotomania/conferir');
+      await page.getByText('Digitar ou colar dezenas').click();
+      const campo = page.getByLabel('Digitar ou colar dezenas');
+      await expect(campo).toBeVisible();
+      // MV2-08: 16px garante que o iOS Safari não força auto-zoom.
+      const fs = await campo.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+      expect(fs, 'font-size do input >= 16px (anti-zoom)').toBeGreaterThanOrEqual(16);
+      await campo.fill('04 12 23');
+      await page.screenshot({
+        path: join(
+          SAIDA,
+          `mob-entrada-rapida-${largura}-${esquema === 'escuro' ? 'escuro' : 'claro'}.png`,
+        ),
+        fullPage: true,
+        animations: 'disabled',
+      });
+    });
+  }
+});
+
 test.describe('medidas objetivas (360, 390 e 640 paisagem; claro)', () => {
   const ALTURA_POR_LARGURA: Record<number, number> = { 360: 640, 390: 844, 640: 360 };
   const TELAS: { tela: string; caminho: string; primeiroUtil: string }[] = [

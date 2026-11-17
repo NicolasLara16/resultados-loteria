@@ -355,7 +355,7 @@ export function BetBoard({ lotteryId, draw, contest }: BetBoardProps) {
           >
             Conferir com o resultado
           </button>
-          <p className="mt-3 text-[11px] leading-snug text-text-muted">
+          <p className="mt-3 text-xs leading-snug text-text-muted">
             Preço conforme a tabela da CAIXA verificada em {rules?.price.validFrom ?? '—'} (
             {formatInt(jogos)} {jogos === 1 ? 'jogo' : 'jogos'} ×{' '}
             {formatBRLFromCents(rules?.price.value ?? 0)}). Os valores podem mudar;{' '}
@@ -365,10 +365,23 @@ export function BetBoard({ lotteryId, draw, contest }: BetBoardProps) {
         </aside>
       </div>
 
-      {/* MV2-03 (docs/19 §6.4): BARRA INFERIOR STICKY < 1024px — "Seu jogo" e
-          a ação primária na zona do polegar, sempre visíveis durante a
-          marcação (altura total <= 72px com safe-area; some no desktop e em
-          paisagem <= 480px de altura). Nunca aparece fora do conferidor. */}
+      {outcome && (
+        <div id="resultado-conferencia" className="mt-5 [scroll-margin-bottom:5.5rem]">
+          <CheckerResult
+            outcome={outcome}
+            draw={draw}
+            lotteryName={lotteryName}
+            themeToken={themeToken}
+          />
+        </div>
+      )}
+
+      {/* MV2-03 (docs/19 §6.4) + correção adm-design M2: BARRA INFERIOR
+          STICKY < 1024px no FIM do fluxo (depois do resultado) — NUNCA entre
+          o volante/"Seu jogo" e o #resultado-conferencia; permanece presa ao
+          fundo enquanto o usuário rola o volante e o resultado. Altura total
+          <= 72px com safe-area; some no desktop e em paisagem <= 480px.
+          Nunca aparece fora do conferidor. */}
       <div
         aria-label="Resumo do jogo"
         className="sticky bottom-0 z-20 mt-5 flex items-center justify-between gap-2 rounded-t-xl border-t border-border bg-surface/95 px-2 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden [@media(max-height:480px)]:static"
@@ -417,17 +430,6 @@ export function BetBoard({ lotteryId, draw, contest }: BetBoardProps) {
           )}
         </div>
       </div>
-
-      {outcome && (
-        <div id="resultado-conferencia" className="mt-5 [scroll-margin-bottom:5.5rem]">
-          <CheckerResult
-            outcome={outcome}
-            draw={draw}
-            lotteryName={lotteryName}
-            themeToken={themeToken}
-          />
-        </div>
-      )}
     </div>
   );
 }

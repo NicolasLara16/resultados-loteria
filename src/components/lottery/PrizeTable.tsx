@@ -34,11 +34,16 @@ export function PrizeTable({
           <Badge tone="neutral">Rateio em apuração pela CAIXA</Badge>
         </p>
       )}
-      <table className="w-full text-left text-sm">
+      {/* MV2-06 (docs/19 §6.4): <table> SEMÂNTICA em ambos os tamanhos — em
+          < 640px cada faixa vira um bloco empilhado (faixa à esquerda,
+          ganhadores/prêmio em linha própria, com os rótulos das colunas em
+          sr-only inline), eliminando as quebras de 3-4 linhas do rateio da
+          Lotomania a 360px; >= 640px mantém a tabela de 3 colunas. */}
+      <table className="block w-full text-left text-sm sm:table">
         <caption className="sr-only">
           Faixas de premiação oficial com quantidade de ganhadores e prêmio unitário
         </caption>
-        <thead>
+        <thead className="hidden sm:table-header-group">
           <tr className="border-b border-border">
             <th scope="col" className="py-2 pr-2 font-semibold">
               Faixa
@@ -51,12 +56,15 @@ export function PrizeTable({
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="block sm:table-row-group">
           {prizes.map((prize) => {
             const semRateio = prize.winners === 0;
             return (
-              <tr key={prize.tier} className="border-b border-border/60">
-                <th scope="row" className="py-2 pr-2 font-medium">
+              <tr
+                key={prize.tier}
+                className="block border-b border-border/60 py-2 sm:table-row sm:py-0"
+              >
+                <th scope="row" className="block py-1 pr-2 font-medium sm:table-cell sm:py-2">
                   {prize.description}
                   {accumulated && prize.tier === 1 && (
                     <span className="ml-2 inline-block align-middle">
@@ -66,8 +74,12 @@ export function PrizeTable({
                     </span>
                   )}
                 </th>
-                <td className="py-2 pr-2 tabular-nums">{formatInt(prize.winners)}</td>
-                <td className="py-2 tabular-nums">
+                <td className="block py-0.5 pr-2 tabular-nums sm:table-cell sm:py-2">
+                  <span className="sr-only sm:hidden">Ganhadores: </span>
+                  {formatInt(prize.winners)}
+                </td>
+                <td className="block py-0.5 tabular-nums sm:table-cell sm:py-2">
+                  <span className="sr-only sm:hidden">Prêmio por ganhador: </span>
                   {parcial
                     ? '—'
                     : semRateio

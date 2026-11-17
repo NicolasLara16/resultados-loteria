@@ -71,12 +71,12 @@ export function SeuJogoPanel({
         )}
       </div>
 
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <div className="rounded-xl bg-accent-soft p-2.5">
+      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="min-w-0 rounded-xl bg-accent-soft p-2.5">
           <small className="block text-xs text-text">Dezenas marcadas</small>
           <b className="text-xl font-extrabold tabular-nums">{selected.length}</b>
         </div>
-        <div className="rounded-xl bg-accent-soft p-2.5">
+        <div className="min-w-0 rounded-xl bg-accent-soft p-2.5">
           <small className="block text-xs text-text">Valor da aposta</small>
           <b className="text-xl font-extrabold tabular-nums">
             {valido ? formatBRLFromCents(preco) : '—'}
@@ -93,7 +93,7 @@ export function SeuJogoPanel({
         {status.texto}
       </p>
 
-      <div className="mt-3 grid grid-cols-2 gap-2">
+      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
         <button
           type="button"
           onClick={onSurpresinha}
@@ -120,7 +120,7 @@ export function SeuJogoPanel({
         Conferir com o resultado
       </button>
 
-      <p className="mt-3 text-[11px] leading-snug text-text-muted">
+      <p className="mt-3 text-xs leading-snug text-text-muted">
         Conforme a tabela da CAIXA verificada em {config.price.validFrom} (
         <a
           href={config.price.sourceUrl}

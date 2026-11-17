@@ -54,7 +54,7 @@ export function VolanteGrid({ config, selected, disabled = false, onToggle }: Vo
     <div
       role="group"
       aria-label={`Volante de apostas da ${config.name}`}
-      className={`volante-theme theme-${config.theme.token} volante-grid-${cols} grid gap-[3px] sm:gap-1.5 ${disabled ? 'opacity-60' : ''}`}
+      className={`volante-theme theme-${config.theme.token} volante-grid-${cols} grid gap-[3px] md:gap-1.5 ${disabled ? 'opacity-60' : ''}`}
     >
       {dezenas.map((n, i) => (
         <VolanteCell

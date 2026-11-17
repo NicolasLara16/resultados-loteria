@@ -13,7 +13,8 @@ export default function ConferirError({
   reset: () => void;
 }) {
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
+    // MV2-12: SEM <main> duplicado — o layout de (ferramentas) fornece o main.
+    <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
       <h1 className="text-2xl font-bold">Não foi possível abrir o conferidor</h1>
       <p className="mt-2 max-w-prose text-text-muted">
         Ocorreu um erro ao carregar esta ferramenta. Sua aposta não foi enviada nem armazenada.
@@ -35,6 +36,6 @@ export default function ConferirError({
           Voltar ao início
         </a>
       </div>
-    </main>
+    </div>
   );
 }

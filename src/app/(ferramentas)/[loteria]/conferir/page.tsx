@@ -85,10 +85,10 @@ export default async function ConferirLoteriaPage({ params, searchParams }: Page
   const titulo = `Conferir apostas da ${lottery.name}`;
 
   return (
-    <Container apertado className="py-4 sm:py-12">
+    <Container apertado className="py-4 md:py-12">
       <h1 className="text-2xl font-bold sm:text-3xl">{titulo}</h1>
 
-      <div className="mt-4 sm:mt-6">
+      <div className="mt-4 md:mt-6">
         <GameSelector
           modalidades={VOLANTE_MODALIDADES}
           activeSlug={lottery.slug}
@@ -97,7 +97,7 @@ export default async function ConferirLoteriaPage({ params, searchParams }: Page
       </div>
 
       {rules && (
-        <div className="mt-4 sm:mt-6">
+        <div className="mt-4 md:mt-6">
           {/* docs/19 §1.3 item 1: no conferidor, abaixo da descrição e acima
               do volante — 100% SSR, sem script nem telemetria (D21). */}
           <UpdateStatus
@@ -138,7 +138,7 @@ export default async function ConferirLoteriaPage({ params, searchParams }: Page
       )}
 
       {rules && (drawState?.state === 'ok' || drawState?.state === 'stale') && (
-        <div className="mt-4 sm:mt-6">
+        <div className="mt-4 md:mt-6">
           {drawState.state === 'stale' && (
             <div className="mb-4">
               <StaleBanner
@@ -163,7 +163,7 @@ export default async function ConferirLoteriaPage({ params, searchParams }: Page
       {/* MV2-02: selo de zona seguro como faixa DISCRETA de 1 linha, ABAIXO
           do volante (docs/02 §4.4 item 3; docs/19 §6.4 — a faixa deixava de
           empurrar o volante para fora da 1ª dobra no mobile). */}
-      <p className="mt-6 border-t border-border pt-2 pb-[max(4.5rem,calc(env(safe-area-inset-bottom)+4.5rem))] text-xs text-text-muted sm:pb-0">
+      <p className="mt-6 border-t border-border pt-2 pb-[max(4.5rem,calc(env(safe-area-inset-bottom)+4.5rem))] text-xs text-text-muted lg:pb-0">
         <strong>Zona segura e privada:</strong> esta ferramenta opera 100% no seu navegador. Nenhuma
         aposta é transmitida, gravada ou rastreada, e esta rota é livre de anúncios e telemetria.
       </p>
