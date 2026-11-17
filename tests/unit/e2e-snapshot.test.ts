@@ -3,7 +3,7 @@
  * MESMA leitura verificada de produção (createDrawRepository — sha256,
  * manifesto cli '1', sem lacunas, docs/09 §1.3/§4.4).
  */
-import { rmSync, mkdtempSync } from 'node:fs';
+import { rmSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -11,8 +11,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createDrawRepository } from '../../src/data/repository/read';
 import { createDrawService } from '../../src/data/service';
+import { readStatus } from '../../src/data/ingest/status';
 import {
   buildE2eSnapshot,
+  buildE2eStatusOnlySnapshot,
   E2E_LOTOFACIL_CONTEST,
   E2E_LOTOMANIA_CONTEST,
   E2E_QUINA_CONTEST,
@@ -107,6 +109,39 @@ describe('buildE2eSnapshot (B1)', () => {
       expect(lotomania.data.drawDate).toBe('2026-11-09');
       expect(lotomania.data.prizes.map((p) => p.tier)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     }
+  });
+
+  it('grava status.json de E2E com a proveniência REAL da fixture (docs/17 §3.3)', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'loterias-e2e-'));
+    await buildE2eSnapshot(dir);
+    for (const [lottery, contest, fixtureDir, health] of [
+      ['megasena', 3084, 'megasena', 'ok'],
+      ['quina', E2E_QUINA_CONTEST, 'quina', 'failing'], // BAIXA-3: selo "Fonte indisponível"
+      ['lotofacil', E2E_LOTOFACIL_CONTEST, 'lotofacil', 'ok'],
+      ['lotomania', E2E_LOTOMANIA_CONTEST, 'lotomania', 'ok'],
+    ] as const) {
+      const meta = JSON.parse(
+        readFileSync(join('tests', 'fixtures', fixtureDir, `${contest}.caixa.meta.json`), 'utf8'),
+      ) as { fetchedAt: string };
+      const status = readStatus(dir!, lottery);
+      expect(status, `status.json de ${lottery}`).toBeDefined();
+      // Carimbo = data REAL da captura da fixture (nunca relógio de teste).
+      expect(status?.lastSuccessAt).toBe(meta.fetchedAt);
+      expect(status?.lastContest).toBe(contest);
+      expect(status?.health).toBe(health);
+      expect(status?.lottery).toBe(lottery);
+    }
+  });
+
+  it('volume SÓ de status (BAIXA-3): status real, sem draws — service fica unavailable', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'loterias-e2e-'));
+    await buildE2eStatusOnlySnapshot(dir);
+    const status = readStatus(dir!, 'megasena');
+    expect(status?.health).toBe('ok');
+    expect(status?.lastContest).toBe(3084);
+    // Sem snapshot: DataState unavailable (o selo "Sem dados ainda" do E2E).
+    const service = createDrawService(createDrawRepository(dir));
+    expect((await service.getLatest('megasena')).state).toBe('unavailable');
   });
 
   it('prepara o volume canônico .data-e2e (Mega + Quina + Lotofácil + Lotomania) usado pelo build e pelo Playwright', async () => {

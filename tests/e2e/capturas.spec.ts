@@ -162,3 +162,148 @@ test.describe('capturas visuais do volante (claro/escuro × 360/1280)', () => {
     }
   }
 });
+
+test.describe('capturas do UpdateStatus (docs/19 §1.3; claro/escuro × 360/1280)', () => {
+  test.beforeAll(() => {
+    mkdirSync(SAIDA, { recursive: true });
+  });
+
+  for (const slug of ['mega-sena', 'lotomania']) {
+    for (const largura of [360, 1280] as const) {
+      for (const escuro of [false, true] as const) {
+        test(`update-status do hub da ${slug} — ${largura}px ${escuro ? 'escuro' : 'claro'}`, async ({
+          page,
+        }) => {
+          await page.setViewportSize({ width: largura, height: largura === 360 ? 640 : 800 });
+          await page.emulateMedia({ colorScheme: escuro ? 'dark' : 'light' });
+          await page.goto(`/${slug}`);
+          const alvo = page.locator('p[role="status"]', { hasText: 'Atualizado em' }).first();
+          await expect(alvo).toBeVisible();
+          await expect(alvo).toContainText('Atualizado em');
+          await page.screenshot({
+            path: join(
+              SAIDA,
+              `update-status-${slug}-${largura}-${escuro ? 'escuro' : 'claro'}.png`,
+            ),
+            fullPage: true,
+            animations: 'disabled',
+          });
+        });
+      }
+    }
+  }
+});
+
+/**
+ * Estados do selo para CAPTURA (parecer adm-design BAIXA-3), todos com
+ * status.json de FIXTURE gerado pelo helper (proveniência real):
+ * - "Em dia": concurso 3084 da Mega (status ok, carimbo real);
+ * - "Fonte indisponível": conferidor da Quina (status failing do helper);
+ * - "Sem dados ainda": servidor AUXILIAR com volume SÓ de status (sem
+ *   snapshot = `unavailable` REAL, docs/17 §3.3) — mesmo build standalone em
+ *   outra porta, encerrado no afterAll (NUNCA servidor vivo).
+ * - Home compacta: selo por card, 360/1280 claro/escuro.
+ */
+const PORTA_AUX = 3101;
+let servidorAux: import('node:child_process').ChildProcess | null = null;
+
+test.describe('capturas dos 4 estados do UpdateStatus (BAIXA-3)', () => {
+  test.beforeAll(async () => {
+    mkdirSync(SAIDA, { recursive: true });
+    const { buildE2eStatusOnlySnapshot } = await import('../support/build-e2e-snapshot');
+    // Dentro de .data-e2e/ (gitignored): volume SÓ de status, sem tocar o
+    // volume principal usado pelos demais specs.
+    await buildE2eStatusOnlySnapshot(join('.data-e2e', 'status-only'));
+    const { spawn } = await import('node:child_process');
+    servidorAux = spawn(process.execPath, ['.next/standalone/server.js'], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        PORT: String(PORTA_AUX),
+        HOSTNAME: '127.0.0.1',
+        DATA_DIR: join(process.cwd(), '.data-e2e', 'status-only'),
+      },
+      stdio: 'ignore',
+    });
+    // Prontidão: /api/health responde (o status NUNCA derruba o healthcheck).
+    for (let i = 0; i < 60; i++) {
+      try {
+        const res = await fetch(`http://127.0.0.1:${PORTA_AUX}/api/health`);
+        if (res.ok) return;
+      } catch {
+        // ainda subindo
+      }
+      await new Promise((res) => setTimeout(res, 500));
+    }
+    throw new Error('servidor auxiliar do E2E não subiu em 30 s');
+  });
+
+  test.afterAll(async () => {
+    // Protocolo: NUNCA servidor vivo — encerra e espera o processo sair.
+    if (servidorAux && servidorAux.exitCode === null) {
+      servidorAux.kill('SIGTERM');
+    }
+    for (let i = 0; i < 50; i++) {
+      if (!servidorAux || servidorAux.exitCode !== null) break;
+      await new Promise((res) => setTimeout(res, 100));
+    }
+    if (servidorAux && servidorAux.exitCode === null) servidorAux.kill('SIGKILL');
+    servidorAux = null;
+  });
+
+  const ESTADOS: readonly { estado: string; url: string; porta: number; selo: string }[] = [
+    { estado: 'em-dia', url: '/mega-sena/concurso/3084', porta: 3000, selo: 'Em dia' },
+    {
+      estado: 'fonte-indisponivel',
+      url: '/quina/conferir',
+      porta: 3000,
+      selo: 'Fonte indisponível — exibindo o último resultado válido',
+    },
+    { estado: 'sem-dados', url: '/lotomania/conferir', porta: PORTA_AUX, selo: 'Sem dados ainda' },
+  ];
+
+  for (const { estado, url, porta, selo } of ESTADOS) {
+    for (const largura of [360, 1280] as const) {
+      for (const escuro of [false, true] as const) {
+        test(`selo "${estado}" — ${largura}px ${escuro ? 'escuro' : 'claro'}`, async ({ page }) => {
+          await page.setViewportSize({ width: largura, height: largura === 360 ? 640 : 800 });
+          await page.emulateMedia({ colorScheme: escuro ? 'dark' : 'light' });
+          await page.goto(`http://127.0.0.1:${porta}${url}`);
+          const alvo = page
+            .locator('p[role="status"]', { hasText: /Atualizado em|Sem dados/ })
+            .first();
+          await expect(alvo).toContainText(selo);
+          await page.screenshot({
+            path: join(
+              SAIDA,
+              `update-status-${estado}-${largura}-${escuro ? 'escuro' : 'claro'}.png`,
+            ),
+            fullPage: true,
+            animations: 'disabled',
+          });
+        });
+      }
+    }
+  }
+
+  for (const largura of [360, 1280] as const) {
+    for (const escuro of [false, true] as const) {
+      test(`home compacta (BAIXA-3) — ${largura}px ${escuro ? 'escuro' : 'claro'}`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width: largura, height: largura === 360 ? 640 : 800 });
+        await page.emulateMedia({ colorScheme: escuro ? 'dark' : 'light' });
+        await page.goto('/');
+        await expect(page.getByText('Carimbos e datas no horário de Brasília.')).toBeVisible();
+        await expect(
+          page.getByText(/Aguardando o resultado do concurso \d+/).first(),
+        ).toBeVisible();
+        await page.screenshot({
+          path: join(SAIDA, `update-status-home-${largura}-${escuro ? 'escuro' : 'claro'}.png`),
+          fullPage: true,
+          animations: 'disabled',
+        });
+      });
+    }
+  }
+});

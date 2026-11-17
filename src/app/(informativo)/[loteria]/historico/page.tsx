@@ -6,12 +6,13 @@ import { ContestCard } from '@/components/lottery/ContestCard';
 import { JsonLd } from '@/components/lottery/JsonLd';
 import { StaleBanner } from '@/components/lottery/StaleBanner';
 import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
+import { UpdateStatus, resolverIndicador } from '@/components/lottery/UpdateStatus';
 import { breadcrumbJsonLd } from '@/components/lottery/structured-data';
 
 import { getLottery } from '@/lotteries/core/registry';
 import { getDrawService } from '@/lib/ui/draw-service';
 
-export const revalidate = 120; // D24: página 1 é a mais sensível
+export const revalidate = 60; // docs/17 §2.5 (era 120, D24): página 1 é a mais sensível
 
 const BASE_URL = process.env.SITE_URL ?? '';
 
@@ -40,8 +41,19 @@ export default async function HistoricoPage({ params }: PageProps) {
   const lottery = getLottery(loteria);
   if (!lottery) notFound();
 
-  const estado = await getDrawService().listRange(lottery.id, 1);
+  const service = getDrawService();
+  const estado = await service.listRange(lottery.id, 1);
   if (estado.state === 'not-found') notFound();
+
+  // Status por modalidade (docs/17 §2.4): leitura tolerante, nunca lança.
+  const status = await service.getStatus(lottery.id);
+  const comDado = estado.state === 'ok' || estado.state === 'stale';
+  const indicador = resolverIndicador({
+    status,
+    dataState: estado.state,
+    reason: estado.state === 'stale' ? estado.reason : null,
+    expectedContest: estado.state === 'stale' ? estado.expectedContest : null,
+  });
 
   return (
     <Container className="py-8 sm:py-12">
@@ -61,6 +73,17 @@ export default async function HistoricoPage({ params }: PageProps) {
         ]}
       />
       <h1 className="text-2xl font-bold sm:text-3xl">Histórico · {lottery.name}</h1>
+      {/* docs/19 §1.3 item 1: barra compacta logo abaixo do <h1>. */}
+      <div className="mt-3">
+        <UpdateStatus
+          status={status}
+          dataState={estado.state}
+          reason={estado.state === 'stale' ? estado.reason : null}
+          expectedContest={estado.state === 'stale' ? estado.expectedContest : null}
+          carimboFallback={comDado ? estado.snapshot.checkedAt : null}
+          themeToken={lottery.slug}
+        />
+      </div>
 
       {estado.state === 'unavailable' ? (
         <div className="mt-6">
@@ -70,11 +93,15 @@ export default async function HistoricoPage({ params }: PageProps) {
         <>
           {estado.state === 'stale' && (
             <div className="mt-4">
-              {/* listRange: o stale da página 1 refere-se ao último concurso. */}
+              {/* listRange: o stale da página 1 refere-se ao último concurso;
+                  docs/19 §1.3 item 2: modo `contexto` quando o selo já diz
+                  "Fonte indisponível". */}
               <StaleBanner
                 reason={estado.reason}
                 drawDate={estado.data.items[0]?.drawDate ?? ''}
                 expectedContest={estado.expectedContest}
+                modo={indicador.selo?.fonteIndisponivel ? 'contexto' : 'completo'}
+                ultimoContest={estado.data.items[0]?.contest ?? null}
               />
             </div>
           )}

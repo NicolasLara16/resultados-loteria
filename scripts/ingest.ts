@@ -4,11 +4,15 @@
  * <comando> --lottery=megasena`. Local: `npm run ingest -- <comando> --`.
  *
  * Comandos: auto | latest | contest | backfill | refresh-partial | reconcile |
- *           verify | unlock (operador)
- * Flags:    --lottery=<id> (allowlist, obrigatória) · --dry-run ·
- *           --data-dir=<abs> (default $DATA_DIR) · --now=<ISO> (só teste) ·
- *           --number=N (contest) · --from-api --start=A --end=B (backfill) ·
- *           --force --expect-token=<token> (unlock, docs/09 §4.2)
+ *           verify | unlock (operador) | tick --all | daemon (worker, A5)
+ * Flags:    --lottery=<id> (allowlist, obrigatória, exceto tick/daemon) ·
+ *           --dry-run · --data-dir=<abs> (default $DATA_DIR) ·
+ *           --now=<ISO> (só teste) · --number=N (contest) ·
+ *           --from-api --start=A --end=B (backfill) ·
+ *           --force --expect-token=<token> (unlock, docs/09 §4.2) ·
+ *           tick/daemon: --all (habilitadas) | --all-data (todas com bloco
+ *           de dados) | --lottery=<id> — padrão do worker: listEnabled()
+ *           (docs/17 §6.2)
  *
  * Códigos de saída (docs/09 §4.5): 0 ok · 2 fontes falharam · 3 payload
  * rejeitado/dado oficial alterado · 4 snapshot corrompido · 5 lock ocupado ·
@@ -31,7 +35,8 @@ import {
   runVerify,
   type CliOptions,
 } from '../src/data/ingest/run';
-import { listWithData } from '../src/lotteries/core/registry';
+import { runDaemon, runTick, type TickOptions } from '../src/data/ingest/tick';
+import { listWithData, listEnabled } from '../src/lotteries/core/registry';
 import type { LotteryId } from '../src/lotteries/core/types';
 
 const ALLOWED_LOTTERIES: ReadonlySet<string> = new Set(listWithData().map((m) => m.id));
@@ -78,12 +83,21 @@ async function main(argv: readonly string[]): Promise<number> {
     'reconcile',
     'verify',
     'unlock',
+    'tick',
+    'daemon',
   ]);
   if (!commands.has(command)) {
     return failUsage(`comando inválido: "${command}". Use: ${[...commands].join(' | ')}`);
   }
   const lotteryFlag = flags.get('lottery');
-  if (typeof lotteryFlag !== 'string' || !ALLOWED_LOTTERIES.has(lotteryFlag)) {
+  // A5: `tick`/`daemon` trabalham por CONJUNTO de modalidades (listEnabled
+  // por padrão), então `--lottery` só é obrigatório nos comandos de uma
+  // modalidade só (docs/09 §4.2).
+  const isWorkerCommand = command === 'tick' || command === 'daemon';
+  if (
+    !isWorkerCommand &&
+    (typeof lotteryFlag !== 'string' || !ALLOWED_LOTTERIES.has(lotteryFlag))
+  ) {
     return failUsage(`--lottery obrigatório e na allowlist (${[...ALLOWED_LOTTERIES].join(', ')})`);
   }
   const dataDirFlag = flags.get('data-dir');
@@ -98,8 +112,61 @@ async function main(argv: readonly string[]): Promise<number> {
     nowIso: typeof nowFlag === 'string' ? nowFlag : undefined,
   };
 
+  // A5 (docs/17 §2.1/§3.1): worker de ingestão. Padrão = só as HABILITADAS
+  // (`listEnabled()`; escolha registrada em docs/17 §6.2 — a Dupla Sena,
+  // Timemania e Dia de Sorte, enabled:false, NÃO são ingeridas pelo daemon
+  // por padrão). `--all-data` amplia para `listWithData()`; `--lottery=<id>`
+  // atinge UMA modalidade (allowlist = listWithData, D44). Backfill (D36)
+  // permanece SUSPENSO: nada aqui roda histórico.
+  // Revisão adm-eng: `--lottery` inválido em tick/daemon é USO INVÁLIDO
+  // (nunca cair em silêncio no conjunto padrão).
+  const workerLottery = flags.get('lottery');
+  if (
+    isWorkerCommand &&
+    workerLottery !== undefined &&
+    (typeof workerLottery !== 'string' || !ALLOWED_LOTTERIES.has(workerLottery))
+  ) {
+    return failUsage(`--lottery inválido (allowlist: ${[...ALLOWED_LOTTERIES].join(', ')})`);
+  }
+  function tickLotteries(): LotteryId[] {
+    const allData = flags.get('all-data') === true;
+    const lotteryOverride = flags.get('lottery');
+    if (typeof lotteryOverride === 'string' && ALLOWED_LOTTERIES.has(lotteryOverride)) {
+      return [lotteryOverride as LotteryId];
+    }
+    return allData ? listWithData().map((m) => m.id) : listEnabled().map((m) => m.id);
+  }
+
   try {
     switch (command) {
+      case 'tick': {
+        const all = flags.get('all') === true;
+        const allData = flags.get('all-data') === true;
+        const lotteryOverride = flags.get('lottery');
+        if (!all && !allData && typeof lotteryOverride !== 'string') {
+          return failUsage(
+            'tick exige --all (habilitadas), --all-data (todas com bloco de dados) ou --lottery=<id>',
+          );
+        }
+        const lotteries = tickLotteries();
+        if (lotteries.length === 0) {
+          return failUsage('nenhuma modalidade elegível para ingerir');
+        }
+        const tickOptions: TickOptions = {
+          dataDir,
+          lotteries,
+          dryRun,
+        };
+        return await runTick(tickOptions);
+      }
+      case 'daemon': {
+        const lotteries = tickLotteries();
+        if (lotteries.length === 0) {
+          return failUsage('nenhuma modalidade elegível para ingerir');
+        }
+        const tickOptions: TickOptions = { dataDir, lotteries };
+        return await runDaemon(tickOptions);
+      }
       case 'auto':
         return await runAuto(options);
       case 'latest':

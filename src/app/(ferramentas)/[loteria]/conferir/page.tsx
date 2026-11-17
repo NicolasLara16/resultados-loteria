@@ -6,6 +6,7 @@ import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { StaleBanner } from '@/components/lottery/StaleBanner';
 import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
+import { UpdateStatus, resolverIndicador } from '@/components/lottery/UpdateStatus';
 import { BetBoard } from '@/components/confere/BetBoard';
 import { GameSelector } from '@/components/volante/GameSelector';
 import { VolanteBoard } from '@/components/volante/VolanteBoard';
@@ -52,12 +53,33 @@ export default async function ConferirLoteriaPage({ params, searchParams }: Page
   // Dados: só são buscados quando a modalidade tem regras (conferência real).
   type EstadoDraw = Awaited<ReturnType<ReturnType<typeof getDrawService>['getLatest']>>;
   let drawState: EstadoDraw | null = null;
+  let status: Awaited<ReturnType<ReturnType<typeof getDrawService>['getStatus']>> = undefined;
   if (rules) {
     const service = getDrawService();
     drawState =
       concurso && /^[1-9][0-9]{0,5}$/.test(concurso)
         ? await service.getByNumber(lottery.id, Number(concurso))
         : await service.getLatest(lottery.id);
+    // Status por modalidade (docs/17 §2.4): leitura tolerante, nunca lança.
+    status = await service.getStatus(lottery.id);
+  }
+  // docs/19 §1.3 item 2: StaleBanner em modo `contexto` quando o selo do
+  // UpdateStatus já anuncia "Fonte indisponível" (evita frase duplicada).
+  const staleEmContexto =
+    drawState?.state === 'stale' &&
+    (resolverIndicador({
+      status,
+      dataState: drawState.state,
+      reason: drawState.reason,
+      expectedContest: drawState.expectedContest,
+    }).selo?.fonteIndisponivel ??
+      false);
+
+  // Carimbo de fallback do SNAPSHOT (docs/18 §7.4): `checkedAt` real do meta,
+  // nunca o relógio do request. Com narrowing explícito da união DataState.
+  let carimboFallback: string | null = null;
+  if (drawState && (drawState.state === 'ok' || drawState.state === 'stale')) {
+    carimboFallback = drawState.snapshot.checkedAt || drawState.data.source.fetchedAt;
   }
 
   const titulo = `Conferir apostas da ${lottery.name}`;
@@ -82,6 +104,21 @@ export default async function ConferirLoteriaPage({ params, searchParams }: Page
           telemetria.
         </p>
       </Card>
+
+      {rules && (
+        <div className="mt-6">
+          {/* docs/19 §1.3 item 1: no conferidor, abaixo da descrição e acima
+              do volante — 100% SSR, sem script nem telemetria (D21). */}
+          <UpdateStatus
+            status={status}
+            dataState={drawState?.state ?? 'unavailable'}
+            reason={drawState?.state === 'stale' ? drawState.reason : null}
+            expectedContest={drawState?.state === 'stale' ? drawState.expectedContest : null}
+            carimboFallback={carimboFallback}
+            themeToken={lottery.slug}
+          />
+        </div>
+      )}
 
       {rules && drawState?.state === 'unavailable' && (
         <div className="mt-6 space-y-4">
@@ -117,6 +154,8 @@ export default async function ConferirLoteriaPage({ params, searchParams }: Page
                 reason={drawState.reason}
                 drawDate={drawState.data.drawDate}
                 expectedContest={drawState.expectedContest}
+                modo={staleEmContexto ? 'contexto' : 'completo'}
+                ultimoContest={drawState.data.contest}
               />
             </div>
           )}

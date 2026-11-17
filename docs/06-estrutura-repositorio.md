@@ -102,7 +102,7 @@ Os headers são verificados na **resposta final atrás do proxy** (gate do C0).
 1. `deps`: `npm ci`, com cache do npm.
 2. `build`: copia o código e roda `npm run build` com `output: 'standalone'`. Testes rodam no CI, não no build da imagem.
 3. `runner`: copia `.next/standalone`, `.next/static` e `public`. Roda como usuário `node` (não-root), com `NODE_ENV=production`, `PORT=3000` e `HOSTNAME=0.0.0.0` **dentro do container**. A porta 3000 não é publicada no host; só a rede interna do proxy a alcança (M5). `HEALTHCHECK` chama `wget -qO- http://127.0.0.1:3000/api/health`. `CMD ["node","server.js"]`.
-   - O script de ingestão é compilado junto (por exemplo, `scripts/ingest.mjs` gerado no build) para rodar no mesmo container.
+   - A CLI de ingestão (`scripts/ingest.ts`) é compilada no build para `dist/cli/` (D26), com uma guarda que exige exit 64 do JS compilado. O worker `ingest-worker` (§3.2) usa a mesma imagem.
 - `.dockerignore`: `node_modules`, `.next`, `data/`, `.git`, `tests/`, `docs/`, `.env*`.
 - Imagem alvo < 200 MB. Sem segredos em camadas. Base com **versão e digest** fixados (docs/04 §6, B6).
 - Em produção: rootfs somente leitura, volumes graváveis **só** em `/app/data` e `/app/.next/cache` (ISR), sem `privileged` nem socket Docker, e limites de CPU/memória/pids. A evidência (UID efetivo, `docker inspect` com ReadonlyRootfs, mounts e limites) é um critério de aceite do C0 (M5).
@@ -119,16 +119,44 @@ Os headers são verificados na **resposta final atrás do proxy** (gate do C0).
 - Healthcheck habilitado (usa o `HEALTHCHECK` da imagem ou `/api/health`).
 - Deploy automático por webhook a cada push na `main`, só depois do CI verde (ou deploy manual nos primeiros ciclos).
 
-### 3.2 Tarefas agendadas (Scheduled Tasks, executadas no container)
-| Tarefa | Cron (America/Sao_Paulo*) | Comando |
-|--------|---------------------------|---------|
-| Ingestão na janela de sorteio | `*/10 20-23 * * *` e `*/10 11-13 * * 0` | `node scripts/ingest.mjs --all --latest` (o job ignora modalidades sem sorteio no dia, via `nextDrawDate`, D17) |
-| Ingestão de rotina, rateio parcial e reconciliação | `15 * * * *` | `node scripts/ingest.mjs --all --refresh --reconcile` |
+### 3.2 Worker de ingestão `ingest-worker` (docs/17 §2.1, D52; A6, SEM deploy nesta fase)
+
+**Recomendado: 2º serviço, mesma imagem.**
+
+- **Serviço:** no mesmo projeto do Coolify, um recurso **`ingest-worker`** com a **mesma imagem/commit** da aplicação.
+- **Comando:** override `node dist/cli/scripts/ingest.js daemon`.
+- **Volume:** o **mesmo volume** em `/app/data`.
+- **Rede:** **sem porta** e **sem domínio**.
+- **Reinício:** `restart: unless-stopped`.
+- **Réplicas:** **1 réplica** (os locks D23 impedem escrita dupla, mas 2 workers dobrariam os GETs à fonte).
+- **Escopo:** por padrão, só as modalidades **habilitadas** (`listEnabled()`). `--all-data` inclui as desabilitadas com bloco de dados; `--lottery=<id>` restringe a uma.
+- **Encerramento:** SIGTERM/SIGINT acordam o daemon na hora. A passada em curso termina (até ~5 s por GET, por causa do espaçamento) e o processo sai com 0. Configure **`stop_grace_period: 60s`** para não matar uma passada com várias modalidades no meio. Se isso acontecer, as gravações são atômicas e um lock órfão segue o procedimento de §3.4.
+- **PID 1:** o node registra os próprios handlers de sinal, então não precisa de `init`/tini (não há processos filhos).
+- **Limites:** 256 MB de memória e 0,25 CPU bastam. O processo usa timers simples e desregistra os listeners de sinal no fim.
+- **Logs:** JSON no stdout (`ingest.tick`, `ingest.attempt`, `ingest.backoff`, `ingest.circuit`, `ingest.summary`). Sem segredos nem dados de aposta; erros truncados em 200 caracteres.
+
+**Alternativa equivalente: Scheduled Task.** Se o Coolify só puder rodar tarefas agendadas:
+
+| Tarefa | Cron | Comando |
+|--------|------|---------|
+| Tick do worker | `*/5 * * * *` | `node dist/cli/scripts/ingest.js tick --all` (o planejador decide o que venceu; backoff e circuito vivem no `status.json`) |
 | Backup do volume | `30 4 * * *` | `scripts/backup-data.sh` (compacta `/app/data`, **criptografa**, envia para destino externo gratuito a definir, retém 14 cópias). Restore testado no C1 e no C5 (D23) |
 
-\*Ajustar à timezone do servidor/Coolify e aos horários oficiais levantados em docs/01. O job é idempotente, então rodar de mais não causa dano. A frequência fica baixa para não acionar o anti-bot da CAIXA.
+**Nunca rode o daemon e o cron ao mesmo tempo.** Os locks evitam corrupção, mas a carga na fonte dobraria.
 
-**Ingestão só por CLI no container (D22).** Não há endpoint HTTP de ingestão nem de revalidação. As Scheduled Tasks rodam com o mesmo usuário não-root. O lock da modalidade (D23) impede sobreposição entre tarefas.
+**Comandos locais:**
+- `npm run ingest:tick`: uma passada.
+- `npm run ingest:daemon`: laço.
+
+Ambos compilam a CLI antes e usam `DATA_DIR` (padrão `./.data`). O backfill (D36) continua **suspenso**: o worker só faz bootstrap de 1 concurso e catch-up contíguo do próximo.
+
+**Ingestão só por CLI no container (D22).** Não há endpoint HTTP de ingestão nem de revalidação. O worker roda com o mesmo usuário não-root. O lock da modalidade (D23) impede sobreposição.
+
+**Quando todas as fontes bloqueiam (anti-bot):**
+- O circuito de cada host fica `blocked` por 6 h e o `status.json` mostra `health: 'blocked'`.
+- O `/api/health` reporta `failing` e `status: 'degraded'`.
+- A UI (`UpdateStatus`) exibe "Fonte indisponível — exibindo o último resultado válido".
+- O worker não tenta contornar (regra 7). A próxima tentativa espera o 1º host desbloquear. A operação deve investigar o acesso da VPS (P1).
 
 ### 3.3 Variáveis de ambiente
 | Variável | Exemplo | Uso |

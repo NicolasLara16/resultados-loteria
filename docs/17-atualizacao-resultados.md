@@ -248,3 +248,21 @@ O docs/17 e as D52–D56 foram **aprovados**:
 
 - Não cachear cookies nem `Set-Cookie`. Purge só manual, fora do app (sem endpoint, D22).
 - Os cabeçalhos de segurança (`src/proxy.ts`) precisam passar intactos.
+
+### 6.2 Escolhas registradas da A5 (op-logica, 2026-11-17)
+
+Implementação em `src/data/ingest/tick.ts` (`tickOnce`/`runDaemon`/`runTick`) e comandos `tick`/`daemon` em `scripts/ingest.ts`:
+
+1. **Escopo de modalidades do worker:** por padrão, `tick`/`daemon` ingerem **só as HABILITADAS** (`listEnabled()` — Mega-Sena, Quina, Lotofácil, Lotomania). Dupla Sena, Timemania e Dia de Sorte têm bloco de dados completo (D32/D44) mas `enabled: false` (D34) e **não são ingeridas pelo daemon por padrão** — entram no PR de habilitação de cada uma. `--all-data` amplia para `listWithData()` (as 7) e `--lottery=<id>` atinge uma modalidade só (allowlist = `listWithData`, D44). O `/api/health` segue a mesma regra (`listEnabled()`, revisão do adm-eng).
+2. **Status sob o lock (D23):** o `writeStatus` (A4) não verifica lock; o tick grava `status.json` **sempre dentro do `withLock` da modalidade** (`command: 'status'`).
+3. **Lock ocupado:** a modalidade é **pulada com `errorClass: 'lock'`** no log `ingest.attempt` e o status **não é regravado** (quem detém o lock publica o seu). Exit 5 quando só há locks ocupados.
+4. **Espaçamento global 1 req/5 s:** morre no fetch embrulhado do tick (`GlobalRateLimiter`, único caminho até a rede); o `delayMs` interno do `runLatest` fica no-op no caminho do worker (sem duplo espaçamento). Nos testes, a espera falsa **avança o relógio falso**.
+5. **Códigos de saída do `tick`:** 0 (algo ok ou nada vencido), 2 (todas as tentativas falharam), 5 (só lock ocupado), 64 (uso inválido). O `daemon` sai **0** no shutdown limpo (SIGTERM/SIGINT: a passada em curso termina, os locks são liberados pelo `finally` do `withLock`).
+6. **Limitação registrada — 429/`Retry-After`:** o `FetchResult` (`src/data/sources/http.ts`) não expõe headers, então o tick não consegue ler `Retry-After`; o `retryAfterAt` do status fica preparado no planejador (A3) e passa a ser preenchido quando o cliente HTTP expuser headers. 429 hoje conta como `http-4xx` (não alimenta o circuito).
+7. **Revisão do adm-eng (A5, 2026-11-17):**
+   - **429:** enquanto o `FetchResult` não expõe `Retry-After`, um 429 grava `retryAfterAt = agora + 15 min` (espera conservadora; `RETRY_AFTER_FALLBACK_MS`), e o planejador respeita esse valor. Quando os headers forem expostos, ler `Retry-After` com teto de 2 h.
+   - **`blocked` × `network`:** `errorClass: 'blocked'` só quando **todos** os hosts estão `blocked` (anti-bot). Todos `open` (falha de rede/5xx) seguem como `network`, para a UI não anunciar bloqueio quando a fonte só está fora do ar.
+   - **Daemon:** a espera mínima entre passadas é de 5 s (sem laço apertado quando o lock está ocupado ou o status não é regravado, e com espaçamento entre passadas). O sono é **interrompível** pelo SIGTERM (timer limpo).
+   - **CLI:** `--lottery` inválido em `tick`/`daemon` sai com exit 64, em vez de cair no conjunto padrão.
+   - **Scripts:** `npm run ingest:tick` / `ingest:daemon`. Serviço documentado em docs/06 §3.2.
+   - **Fuso:** o `brtInstant` usa UTC−3 fixo, e o Brasil não tem horário de verão desde 2019. Se ele voltar, trocar para cálculo por `Intl` (pendência baixa).

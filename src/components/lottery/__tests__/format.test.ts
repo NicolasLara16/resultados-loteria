@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatBRLFromCents, formatDateBR, formatInt, padDezena } from '../format';
+import {
+  formatBRLFromCents,
+  formatDataHoraCurtaBRT,
+  formatDateTimeBRT,
+  formatDateBR,
+  formatInt,
+  padDezena,
+} from '../format';
 
 describe('helpers de formatação da UI (puros, docs/09 P7 / D27)', () => {
   it('padDezena aplica padStart(2, "0") (D13)', () => {
@@ -29,5 +36,39 @@ describe('helpers de formatação da UI (puros, docs/09 P7 / D27)', () => {
 
   it('formatDateBR devolve a entrada intacta se não for YYYY-MM-DD', () => {
     expect(formatDateBR('não-datado')).toBe('não-datado');
+  });
+
+  describe('formatDateTimeBRT (UpdateStatus, docs/17 §3.2 / docs/18 §7.4)', () => {
+    it('carimbo já em -03:00 fica como está (relógio de Brasília)', () => {
+      expect(formatDateTimeBRT('2026-11-17T20:10:05-03:00')).toBe('17/11/2026 às 20:10');
+    });
+
+    it('converte fuso: UTC (-00:00/Z) → Brasília subtrai 3h (rolagem de dia pura)', () => {
+      // 02:10 UTC = 23:10 do dia ANTERIOR em BRT.
+      expect(formatDateTimeBRT('2026-11-18T02:10:00Z')).toBe('17/11/2026 às 23:10');
+      expect(formatDateTimeBRT('2026-11-18T02:10:00+00:00')).toBe('17/11/2026 às 23:10');
+      // 03:00 UTC = 00:00 do dia anterior (virada de mês/ano também pura).
+      expect(formatDateTimeBRT('2027-01-01T02:00:00Z')).toBe('31/12/2026 às 23:00');
+    });
+
+    it('converte fuso positivo (+00:03) e segundos fracionados', () => {
+      // 05:10 em +03:00 = 02:10 UTC = 23:10 BRT do dia anterior.
+      expect(formatDateTimeBRT('2026-11-18T05:10:00+03:00')).toBe('17/11/2026 às 23:10');
+      expect(formatDateTimeBRT('2026-11-17T20:10:05.123-03:00')).toBe('17/11/2026 às 20:10');
+    });
+
+    it('sem segundos e sem fuso: assume BRT (worker grava com fuso)', () => {
+      expect(formatDateTimeBRT('2026-11-17T20:10')).toBe('17/11/2026 às 20:10');
+    });
+
+    it('versão curta (cards da Home): "17/11 às 20:10"', () => {
+      expect(formatDataHoraCurtaBRT('2026-11-17T20:10:05-03:00')).toBe('17/11 às 20:10');
+      expect(formatDataHoraCurtaBRT('2026-11-18T02:10:00Z')).toBe('17/11 às 23:10');
+    });
+
+    it('entrada inválida devolve a entrada intacta (nunca inventa)', () => {
+      expect(formatDateTimeBRT('não-datado')).toBe('não-datado');
+      expect(formatDateTimeBRT('2026-11-17')).toBe('2026-11-17'); // data pura não é carimbo
+    });
   });
 });

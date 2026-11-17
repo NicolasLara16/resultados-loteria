@@ -6,6 +6,7 @@ import { Container } from '@/components/layout/Container';
 import { VOLANTE_MODALIDADES } from '@/components/volante/config';
 import { StaleBanner } from '@/components/lottery/StaleBanner';
 import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
+import { UpdateStatus, resolverIndicador } from '@/components/lottery/UpdateStatus';
 import { BetBoard } from '@/components/confere/BetBoard';
 import { listEnabled } from '@/lotteries/core/registry';
 import { getDrawService } from '@/lib/ui/draw-service';
@@ -27,7 +28,10 @@ export const metadata: Metadata = {
 export default async function ConferirPage() {
   await connection();
   const mega = listEnabled()[0];
-  const estado = mega ? await getDrawService().getLatest(mega.id) : null;
+  const service = getDrawService();
+  const estado = mega ? await service.getLatest(mega.id) : null;
+  // Status por modalidade (docs/17 §2.4): leitura tolerante, nunca lança.
+  const status = mega ? await service.getStatus(mega.id) : undefined;
 
   return (
     <Container className="py-8 sm:py-12">
@@ -44,20 +48,49 @@ export default async function ConferirPage() {
         />
       </div>
 
+      {mega && (
+        <div className="mt-6">
+          {/* docs/19 §1.3 item 1: no conferidor, abaixo da descrição e acima
+              do volante — 100% SSR, sem script nem telemetria (D21). */}
+          <UpdateStatus
+            status={status}
+            dataState={estado?.state ?? 'unavailable'}
+            reason={estado?.state === 'stale' ? estado.reason : null}
+            expectedContest={estado?.state === 'stale' ? estado.expectedContest : null}
+            carimboFallback={
+              estado?.state === 'ok' || estado?.state === 'stale' ? estado.snapshot.checkedAt : null
+            }
+            themeToken={mega.slug}
+          />
+        </div>
+      )}
+
       {mega && estado && (
         <section aria-label={`Volante da ${mega.name}`} className="mt-8">
           {estado.state === 'unavailable' ? (
             <UnavailableNotice reason={estado.reason} />
           ) : estado.state === 'ok' || estado.state === 'stale' ? (
             <div>
-              {/* docs/15 §8.4 item 5: `stale` exibe o StaleBanner no conferidor
-                  também na raiz /conferir (mesma regra de /[loteria]/conferir). */}
+              {/* docs/15 §8.4 item 5 + docs/19 §1.3 item 2: `stale` exibe o
+                  StaleBanner (modo `contexto` quando o selo do UpdateStatus
+                  já anuncia "Fonte indisponível"). */}
               {estado.state === 'stale' && (
                 <div className="mb-4">
                   <StaleBanner
                     reason={estado.reason}
                     drawDate={estado.data.drawDate}
                     expectedContest={estado.expectedContest}
+                    modo={
+                      resolverIndicador({
+                        status,
+                        dataState: estado.state,
+                        reason: estado.reason,
+                        expectedContest: estado.expectedContest,
+                      }).selo?.fonteIndisponivel
+                        ? 'contexto'
+                        : 'completo'
+                    }
+                    ultimoContest={estado.data.contest}
                   />
                 </div>
               )}

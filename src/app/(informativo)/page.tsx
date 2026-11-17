@@ -9,10 +9,11 @@ import { JsonLd } from '@/components/lottery/JsonLd';
 import { organizationJsonLd, websiteJsonLd } from '@/components/lottery/structured-data';
 
 import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
+import { UpdateStatus } from '@/components/lottery/UpdateStatus';
 import { listEnabled } from '@/lotteries/core/registry';
 import { getDrawService } from '@/lib/ui/draw-service';
 
-export const revalidate = 120; // D24
+export const revalidate = 60; // docs/17 §2.5 (era 120, D24)
 
 export const metadata: Metadata = {
   title: 'Portal de Loterias',
@@ -32,7 +33,13 @@ export default async function HomePage() {
   const service = getDrawService();
   const modalidades = listEnabled();
   const ultimos = await Promise.all(
-    modalidades.map(async (modulo) => ({ modulo, estado: await service.getLatest(modulo.id) })),
+    modalidades.map(async (modulo) => ({
+      modulo,
+      estado: await service.getLatest(modulo.id),
+      // Isolamento (docs/17 §3.2): a leitura do status é tolerante e POR
+      // modalidade — a falha de uma não afeta as outras (nunca lança).
+      status: await service.getStatus(modulo.id),
+    })),
   );
 
   return (
@@ -50,8 +57,11 @@ export default async function HomePage() {
 
       <section aria-label="Últimos resultados" className="mt-8">
         <h2 className="text-lg font-semibold">Últimos resultados</h2>
+        <p className="mt-1 text-xs text-text-muted sm:text-sm">
+          Carimbos e datas no horário de Brasília.
+        </p>
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
-          {ultimos.map(({ modulo, estado }) => (
+          {ultimos.map(({ modulo, estado, status }) => (
             <Card key={modulo.id}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-base font-semibold">
@@ -64,7 +74,6 @@ export default async function HomePage() {
                     Rateio em apuração
                   </Badge>
                 )}
-                {estado.state === 'stale' && <Badge tone="neutral">Atualização pendente</Badge>}
               </div>
 
               {(estado.state === 'ok' || estado.state === 'stale') && (
@@ -85,17 +94,24 @@ export default async function HomePage() {
                   </div>
                 </>
               )}
-              {estado.state === 'stale' && (
-                <p className="mt-2 text-sm text-warning">
-                  Atualização pendente — último resultado de{' '}
-                  {estado.data.drawDate.split('-').reverse().join('/')} (confirme no canal oficial).
-                </p>
-              )}
-              {estado.state === 'unavailable' && (
-                <p className="mt-2 text-sm text-text-muted">
-                  Resultados indisponíveis temporariamente para esta modalidade.
-                </p>
-              )}
+              {/* docs/19 §1.3 item 1: versão compacta do UpdateStatus dentro
+                  do card (selo + "Atualizado em dd/mm às HH:MM"); o selo
+                  carrega o estado — sem duplicar a frase do StaleBanner. */}
+              <div className="mt-3">
+                <UpdateStatus
+                  status={status}
+                  dataState={estado.state}
+                  reason={estado.state === 'stale' ? estado.reason : null}
+                  expectedContest={estado.state === 'stale' ? estado.expectedContest : null}
+                  carimboFallback={
+                    estado.state === 'ok' || estado.state === 'stale'
+                      ? estado.snapshot.checkedAt || estado.data.source.fetchedAt
+                      : null
+                  }
+                  compact
+                  themeToken={modulo.slug}
+                />
+              </div>
 
               {/* D21: cruza root layout — documento completo, nunca next/link. */}
               <p className="mt-4">

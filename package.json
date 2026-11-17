@@ -21,7 +21,9 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "ci": "npm run lint && npm run typecheck && npm test && npm run build",
-    "ingest": "npm run build:cli && node dist/cli/scripts/ingest.js"
+    "ingest": "npm run build:cli && node dist/cli/scripts/ingest.js",
+    "ingest:tick": "npm run build:cli && node dist/cli/scripts/ingest.js tick --all",
+    "ingest:daemon": "npm run build:cli && node dist/cli/scripts/ingest.js daemon"
   },
   "dependencies": {
     "next": "16.4.6",

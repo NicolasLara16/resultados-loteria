@@ -14,7 +14,7 @@
  * (docs/09 §2.1; D26).
  */
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 
@@ -124,6 +124,9 @@ export function defaultStatus(lottery: LotteryId, now: Date): IngestStatus {
   };
 }
 
+/** Teto de tamanho na leitura (o status real tem ~1 KB; revisão adm-eng). */
+export const STATUS_MAX_BYTES = 64 * 1024;
+
 function statusPath(dataDir: string, lottery: LotteryId): string {
   return join(dataDir, lottery, 'status.json');
 }
@@ -136,7 +139,14 @@ function statusPath(dataDir: string, lottery: LotteryId): string {
 export function readStatus(dataDir: string, lottery: LotteryId): IngestStatus | undefined {
   let raw: string;
   try {
-    raw = readFileSync(statusPath(dataDir, lottery), 'utf8');
+    const path = statusPath(dataDir, lottery);
+    // Arquivo regular e pequeno (revisão adm-eng): diretório, FIFO ou arquivo
+    // gigante viram `undefined` sem ler tudo para a memória.
+    const info = statSync(path);
+    if (!info.isFile() || info.size > STATUS_MAX_BYTES) {
+      return undefined;
+    }
+    raw = readFileSync(path, 'utf8');
   } catch {
     return undefined; // ENOENT (1ª execução) ou erro de I/O: tolerante
   }
@@ -165,11 +175,18 @@ export function writeStatus(dataDir: string, lottery: LotteryId, status: IngestS
     throw new Error(`writeStatus: status inválido para ${lottery} (recusado pelo schema)`);
   }
   const dir = join(dataDir, lottery);
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, { recursive: true, mode: 0o750 }); // D23: diretórios 0750
   const tmpPath = join(dir, `status.json.tmp-${process.pid}`);
   const body = JSON.stringify(validated.data);
-  writeFileSync(tmpPath, body, { encoding: 'utf8', mode: 0o640 });
-  // rename atômico no MESMO filesystem (D23); tmp é único por pid, então
-  // nunca colide com outro escritor (e o lock da modalidade exclui 2 escritores).
-  renameSync(tmpPath, statusPath(dataDir, lottery));
+  try {
+    // `flush` = fsync antes do rename (durabilidade após queda de energia,
+    // como o store do D23; revisão adm-eng).
+    writeFileSync(tmpPath, body, { encoding: 'utf8', mode: 0o640, flush: true });
+    // rename atômico no MESMO filesystem (D23); tmp é único por pid, então
+    // nunca colide com outro escritor (e o lock da modalidade exclui 2 escritores).
+    renameSync(tmpPath, statusPath(dataDir, lottery));
+  } catch (err) {
+    rmSync(tmpPath, { force: true }); // sem resíduo de tmp em falha
+    throw err;
+  }
 }

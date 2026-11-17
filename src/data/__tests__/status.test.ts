@@ -20,6 +20,7 @@ import { listWithData } from '../../lotteries/core/registry';
 import type { DrawRepository } from '../types';
 import {
   IngestStatusSchema,
+  STATUS_MAX_BYTES,
   defaultStatus,
   readStatus,
   writeStatus,
@@ -113,6 +114,21 @@ describe('writeStatus/readStatus — escrita atômica e leitura tolerante (docs/
     mkdirSync(join(dir, 'megasena'), { recursive: true });
     writeFileSync(join(dir, 'megasena', 'status.json'), '{ truncado', 'utf8');
     expect(readStatus(dir, 'megasena')).toBeUndefined();
+  });
+
+  it('TOLERANTE: status.json que é diretório ou maior que o teto → undefined (revisão adm-eng)', () => {
+    mkdirSync(join(dir, 'megasena', 'status.json'), { recursive: true });
+    expect(readStatus(dir, 'megasena')).toBeUndefined();
+    mkdirSync(join(dir, 'quina'), { recursive: true });
+    writeFileSync(join(dir, 'quina', 'status.json'), ' '.repeat(STATUS_MAX_BYTES + 1), 'utf8');
+    expect(readStatus(dir, 'quina')).toBeUndefined();
+  });
+
+  it('writeStatus que falha no rename não deixa tmp para trás (revisão adm-eng)', () => {
+    // status.json como DIRETÓRIO não vazio faz o rename falhar:
+    mkdirSync(join(dir, 'megasena', 'status.json', 'x'), { recursive: true });
+    expect(() => writeStatus(dir, 'megasena', sampleStatus('megasena'))).toThrow();
+    expect(readdirSync(join(dir, 'megasena')).filter((f) => f.includes('.tmp-'))).toEqual([]);
   });
 
   it('TOLERANTE: campo inválido (health desconhecido) → undefined', () => {

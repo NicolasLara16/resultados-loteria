@@ -10,13 +10,14 @@ import { JsonLd } from '@/components/lottery/JsonLd';
 import { PrizeTable } from '@/components/lottery/PrizeTable';
 import { StaleBanner } from '@/components/lottery/StaleBanner';
 import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
+import { UpdateStatus, resolverIndicador } from '@/components/lottery/UpdateStatus';
 import { formatBRLFromCents, formatDateBR } from '@/components/lottery/format';
 import { getLottery, type LotteryModule } from '@/lotteries/core/registry';
 import { getDrawService } from '@/lib/ui/draw-service';
 import type { DataState } from '@/data/types';
 import type { Draw } from '@/lotteries/core/types';
 
-export const revalidate = 120; // D24
+export const revalidate = 60; // docs/17 §2.5 (era 120, D24)
 
 interface PageProps {
   params: Promise<{ loteria: string }>;
@@ -55,6 +56,18 @@ export default async function LoteriaPage({ params }: PageProps) {
   if (!lottery) notFound();
 
   const estado: DataState<Draw> = await getDrawService().getLatest(lottery.id);
+  // Status por modalidade (docs/17 §2.4): leitura tolerante, nunca lança.
+  const status = await getDrawService().getStatus(lottery.id);
+  const comDado = estado.state === 'ok' || estado.state === 'stale';
+  const indicador = resolverIndicador({
+    status,
+    dataState: estado.state,
+    reason: estado.state === 'stale' ? estado.reason : null,
+    expectedContest: estado.state === 'stale' ? estado.expectedContest : null,
+  });
+  const carimboFallback = comDado
+    ? estado.snapshot.checkedAt || estado.data.source.fetchedAt
+    : null;
 
   return (
     <Container className="py-8 sm:py-12">
@@ -73,17 +86,32 @@ export default async function LoteriaPage({ params }: PageProps) {
             Rateio em apuração
           </Badge>
         )}
-        {estado.state === 'stale' && <Badge tone="neutral">Atualização pendente</Badge>}
+      </div>
+      {/* docs/19 §1.3 item 1: barra compacta logo abaixo do <h1>. */}
+      <div className="mt-3">
+        <UpdateStatus
+          status={status}
+          dataState={estado.state}
+          reason={estado.state === 'stale' ? estado.reason : null}
+          expectedContest={estado.state === 'stale' ? estado.expectedContest : null}
+          carimboFallback={carimboFallback}
+          themeToken={lottery.slug}
+        />
       </div>
 
       {(estado.state === 'ok' || estado.state === 'stale') && (
         <>
           {estado.state === 'stale' && (
             <div className="mt-4">
+              {/* docs/19 §1.3 item 2: quando o selo do UpdateStatus já
+                  anuncia "Fonte indisponível", o StaleBanner entra em modo
+                  `contexto` (sem duplicar a frase). */}
               <StaleBanner
                 reason={estado.reason}
                 drawDate={estado.data.drawDate}
                 expectedContest={estado.expectedContest}
+                modo={indicador.selo?.fonteIndisponivel ? 'contexto' : 'completo'}
+                ultimoContest={estado.data.contest}
               />
             </div>
           )}
@@ -152,6 +180,8 @@ export default async function LoteriaPage({ params }: PageProps) {
 
       {estado.state === 'unavailable' && (
         <div className="mt-6">
+          {/* docs/19 §1.3 item 2: o selo "Sem dados ainda" é do UpdateStatus
+              ÚNICO abaixo do h1 (sem duplicar selo/role=status aqui). */}
           <UnavailableNotice reason={estado.reason} />
           <div className="mt-6">
             {/* D21: cruza root layout — recarga completa obrigatória, nunca next/link. */}

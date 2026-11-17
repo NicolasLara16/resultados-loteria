@@ -4,6 +4,7 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import { Container } from '@/components/layout/Container';
 import { ContestCard } from '@/components/lottery/ContestCard';
 import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
+import { UpdateStatus } from '@/components/lottery/UpdateStatus';
 import { getLottery } from '@/lotteries/core/registry';
 import { getDrawService } from '@/lib/ui/draw-service';
 
@@ -45,14 +46,30 @@ export default async function HistoricoPaginaPage({ params }: PageProps) {
   // Página 1 tem canonical próprio: /{loteria}/historico (evita duplicata, docs/10 §6.2).
   if (page === 1) permanentRedirect(`/${lottery.slug}/historico`);
 
-  const estado = await getDrawService().listRange(lottery.id, page);
+  const service = getDrawService();
+  const estado = await service.listRange(lottery.id, page);
   if (estado.state === 'not-found') notFound();
+
+  // Status por modalidade (docs/17 §2.4): leitura tolerante, nunca lança.
+  const status = await service.getStatus(lottery.id);
+  const comDado = estado.state === 'ok' || estado.state === 'stale';
 
   return (
     <Container className="py-8 sm:py-12">
       <h1 className="text-2xl font-bold sm:text-3xl">
         Histórico · {lottery.name} · página {page}
       </h1>
+      {/* docs/19 §1.3 item 1: barra compacta logo abaixo do <h1>. */}
+      <div className="mt-3">
+        <UpdateStatus
+          status={status}
+          dataState={estado.state}
+          reason={estado.state === 'stale' ? estado.reason : null}
+          expectedContest={estado.state === 'stale' ? estado.expectedContest : null}
+          carimboFallback={comDado ? estado.snapshot.checkedAt : null}
+          themeToken={lottery.slug}
+        />
+      </div>
 
       {estado.state === 'unavailable' ? (
         <div className="mt-6">

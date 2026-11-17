@@ -35,8 +35,9 @@ import { adaptCaixaMegaSena } from '../../src/lotteries/megasena/adapter';
 import { adaptCaixaQuina } from '../../src/lotteries/quina/adapter';
 import { adaptCaixaLotofacil } from '../../src/lotteries/lotofacil/adapter';
 import { adaptCaixaLotomania } from '../../src/lotteries/lotomania/adapter';
-import type { Draw, DrawSource } from '../../src/lotteries/core/types';
+import type { Draw, DrawSource, LotteryId } from '../../src/lotteries/core/types';
 import { writeSnapshot, withLock } from '../../src/data/repository/store';
+import { writeStatus } from '../../src/data/ingest/status';
 
 const FIXTURES_DIR = join('tests', 'fixtures', 'megasena');
 const FIXTURES_QUINA_DIR = join('tests', 'fixtures', 'quina');
@@ -116,6 +117,75 @@ function loadSingleDraw(
 }
 
 /**
+ * Status.json de E2E (docs/17 §3.3: "E2E com status fixture em `.data-e2e`,
+ * gerado pelo helper, nunca dado inventado"): os carimbos vêm da PROVENIÊNCIA
+ * real da fixture (`meta.json → fetchedAt`, data da captura oficial) e o
+ * `lastContest` é o concurso real do snapshot. Nenhum relógio do request e
+ * nenhum número inventado: o `UpdateStatus` do E2E exibe exatamente isto.
+ *
+ * VARIAÇÃO (parecer adm-design BAIXA-3): a QUINA leva `health: 'failing'`
+ * (fixture de ESTADO do worker; nenhum resultado inventado — o concurso
+ * exibido continua o 7164 real e o carimbo é o `lastSuccessAt` REAL da
+ * captura), para o selo "Fonte indisponível" e o StaleBanner em modo
+ * `contexto` existirem no E2E.
+ */
+function escreverStatusE2e(
+  dataDir: string,
+  lottery: LotteryId,
+  contest: number,
+  fetchedAt: string,
+  variacao: 'ok' | 'fonte-falhando' = 'ok',
+): void {
+  const falhando = variacao === 'fonte-falhando';
+  writeStatus(dataDir, lottery, {
+    schemaVersion: 1,
+    lottery,
+    lastAttemptAt: fetchedAt,
+    lastSuccessAt: fetchedAt,
+    lastNewContestAt: fetchedAt,
+    lastContest: contest,
+    // Snapshot completo e verificado; estado do worker conforme a variação.
+    phase: 'idle',
+    health: falhando ? 'failing' : 'ok',
+    errorClass: falhando ? 'network' : null,
+    consecutiveFailures: falhando ? 2 : 0,
+    windowAttempts: 0,
+    nextAttemptAt: falhando ? fetchedAt : null,
+    lastDailyCheckAt: null,
+    lastPartialRefreshAt: null,
+    retryAfterAt: null,
+    circuit: {},
+    updatedAt: fetchedAt,
+  });
+}
+
+/** Proveniência REAL das modalidades do snapshot de E2E (docs/17 §3.3). */
+const FIXTURES_STATUS: readonly { lottery: LotteryId; contest: number; dir: string }[] = [
+  { lottery: 'megasena', contest: 3084, dir: 'megasena' },
+  { lottery: 'quina', contest: E2E_QUINA_CONTEST, dir: 'quina' },
+  { lottery: 'lotofacil', contest: E2E_LOTOFACIL_CONTEST, dir: 'lotofacil' },
+  { lottery: 'lotomania', contest: E2E_LOTOMANIA_CONTEST, dir: 'lotomania' },
+];
+
+function fetchedAtReal(dir: string, contest: number): string {
+  const meta = JSON.parse(
+    readFileSync(join('tests', 'fixtures', dir, `${contest}.caixa.meta.json`), 'utf8'),
+  ) as { fetchedAt: string };
+  return meta.fetchedAt;
+}
+
+/**
+ * VOLUME SÓ DE STATUS (parecer BAIXA-3): grava APENAS os `status.json` com a
+ * proveniência real, sem nenhum `draws.json` — o estado `unavailable` REAL
+ * ("Sem dados ainda") para as capturas no servidor auxiliar do E2E.
+ */
+export async function buildE2eStatusOnlySnapshot(dataDir: string): Promise<void> {
+  for (const { lottery, contest, dir } of FIXTURES_STATUS) {
+    escreverStatusE2e(dataDir, lottery, contest, fetchedAtReal(dir, contest));
+  }
+}
+
+/**
  * Gera os snapshots do E2E em `dataDir` (default `.data-e2e/`, gitignored).
  * Idempotente: grava de novo com os mesmos bytes (mesmo sha256 no manifesto).
  */
@@ -135,6 +205,10 @@ export async function buildE2eSnapshot(dataDir = '.data-e2e'): Promise<E2eSnapsh
       command: 'build-e2e-snapshot',
       generator: '1', // snapshot REAL da CLI: sem lacunas (3080–3084 contíguo)
     });
+    // docs/17 §3.3: status fixture com a proveniência REAL da fixture 3084.
+    if (last && last.contest === 3084) {
+      escreverStatusE2e(dataDir, 'megasena', last.contest, last.source.fetchedAt);
+    }
   });
 
   const quina = loadSingleDraw(FIXTURES_QUINA_DIR, E2E_QUINA_CONTEST, adaptCaixaQuina);
@@ -147,6 +221,10 @@ export async function buildE2eSnapshot(dataDir = '.data-e2e'): Promise<E2eSnapsh
       command: 'build-e2e-snapshot',
       generator: '1', // 1 concurso real: contíguo por definição
     });
+    // Variação BAIXA-3: a Quina leva o status de FONTE FALHANDO (classe de
+    // erro; carimbo = último sucesso real) — selo "Fonte indisponível" +
+    // StaleBanner em modo `contexto` no E2E.
+    escreverStatusE2e(dataDir, 'quina', quina.contest, quina.source.fetchedAt, 'fonte-falhando');
   });
 
   // PR Lotofácil (D34 / docs/15 §8.3): 1 concurso REAL contíguo (3826), mesmo
@@ -165,6 +243,7 @@ export async function buildE2eSnapshot(dataDir = '.data-e2e'): Promise<E2eSnapsh
       command: 'build-e2e-snapshot',
       generator: '1', // 1 concurso real: contíguo por definição
     });
+    escreverStatusE2e(dataDir, 'lotofacil', lotofacil.contest, lotofacil.source.fetchedAt);
   });
 
   // PR Lotomania (D34 / docs/15 §6.1): 1 concurso REAL contíguo (2997), mesmo
@@ -183,6 +262,7 @@ export async function buildE2eSnapshot(dataDir = '.data-e2e'): Promise<E2eSnapsh
       command: 'build-e2e-snapshot',
       generator: '1', // 1 concurso real: contíguo por definição
     });
+    escreverStatusE2e(dataDir, 'lotomania', lotomania.contest, lotomania.source.fetchedAt);
   });
 
   return {

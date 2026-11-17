@@ -10,17 +10,17 @@ import { FallbackWarning } from '@/components/lottery/FallbackWarning';
 import { JsonLd } from '@/components/lottery/JsonLd';
 import { PrizeTable } from '@/components/lottery/PrizeTable';
 import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
+import { UpdateStatus } from '@/components/lottery/UpdateStatus';
 import { formatDateBR } from '@/components/lottery/format';
 import { breadcrumbJsonLd, eventJsonLd } from '@/components/lottery/structured-data';
 
 import { getLottery } from '@/lotteries/core/registry';
 import { getDrawService } from '@/lib/ui/draw-service';
 
-export const revalidate = 600; // D24
+export const revalidate = 600; // D24 (concurso pode mudar de parcial → completo)
 export const dynamicParams = true;
 
 const BASE_URL = process.env.SITE_URL ?? '';
-const LIMITE_PRE_RENDER = 50; // docs/00 §3.2: os ~50 mais recentes
 
 interface PageProps {
   params: Promise<{ loteria: string; numero: string }>;
@@ -52,12 +52,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-export async function generateStaticParams({ params }: { params: { loteria: string } }) {
-  const { loteria } = await Promise.resolve(params);
-  const lottery = getLottery(loteria);
-  if (!lottery) return [];
-  const recentes = await getDrawService().recentContests(lottery.id, LIMITE_PRE_RENDER);
-  return recentes.map((n) => ({ numero: String(n) }));
+export function generateStaticParams() {
+  // docs/17 §2.5 (C6): NENHUM concurso é pré-renderizado no build — sem
+  // volume de dados o build nasceria `unavailable`. `dynamicParams = true`
+  // gera a página na primeira requisição em runtime, com o volume real.
+  return [];
 }
 
 /**
@@ -70,8 +69,12 @@ export default async function ConcursoPage({ params }: PageProps) {
   if (!lottery || !/^[1-9][0-9]{0,5}$/.test(numero)) notFound();
 
   const contest = Number(numero);
-  const estado = await getDrawService().getByNumber(lottery.id, contest);
+  const service = getDrawService();
+  const estado = await service.getByNumber(lottery.id, contest);
   if (estado.state === 'not-found') notFound();
+
+  // Status por modalidade (docs/17 §2.4): leitura tolerante, nunca lança.
+  const status = await service.getStatus(lottery.id);
 
   return (
     <Container className="py-8 sm:py-12">
@@ -131,6 +134,18 @@ export default async function ConcursoPage({ params }: PageProps) {
                 ACUMULOU
               </Badge>
             )}
+          </div>
+          {/* docs/19 §1.3 item 1 (ajuste adm-design): barra compacta ABAIXO
+              do h1 + breadcrumb (nunca acima do título). */}
+          <div className="mt-3">
+            <UpdateStatus
+              status={status}
+              dataState={estado.state}
+              reason={estado.state === 'stale' ? estado.reason : null}
+              expectedContest={estado.state === 'stale' ? estado.expectedContest : null}
+              carimboFallback={estado.snapshot.checkedAt || estado.data.source.fetchedAt}
+              themeToken={lottery.slug}
+            />
           </div>
           <p className="mt-1 text-sm text-text-muted">
             Sorteado em {formatDateBR(estado.data.drawDate)}

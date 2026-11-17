@@ -58,6 +58,11 @@ export interface CliOptions {
   delayMs?: (ms: number) => Promise<void>;
   /** SOMENTE TESTES: limite de atraso (gap) do catch-up. Padrão 50 (docs/17 §2.2). */
   catchUpGapLimit?: number;
+  /**
+   * SOMENTE TESTES / tick (A5): logger injetável para coletar eventos
+   * (`ingest.gap_too_large` etc.) sem depender do stdout do processo.
+   */
+  log?: IngestLog;
 }
 
 /** Espaçamento entre GETs do catch-up (regra 7 da equipe; D30): 1 req/5 s. */
@@ -158,7 +163,14 @@ function chainBases(options: CliOptions): SourceBases {
 
 export type IngestLog = (event: string, fields?: Record<string, unknown>) => void;
 
-function createLogger(): IngestLog {
+/**
+ * Logger JSON (uma linha por evento no stdout). `options.log` (SOMENTE
+ * TESTES / tick da A5) injeta um coletor; o padrão escreve no stdout.
+ */
+export function createLogger(options?: Pick<CliOptions, 'log'>): IngestLog {
+  if (options?.log) {
+    return options.log;
+  }
   const log: IngestLog = (event, fields = {}) => {
     process.stdout.write(
       `${JSON.stringify({ ts: new Date().toISOString(), level: 'info', event, ...fields })}\n`,
@@ -352,7 +364,7 @@ export async function runLatest(
   options: CliOptions,
   fetchFn: FetchFn = defaultFetch,
 ): Promise<number> {
-  const log = createLogger();
+  const log = createLogger(options);
   const existing = readExistingSafe(options, log);
   if (existing === null) {
     log('ingest.summary', {
@@ -495,7 +507,7 @@ export async function runContest(
   contest: number,
   fetchFn: FetchFn = defaultFetch,
 ): Promise<number> {
-  const log = createLogger();
+  const log = createLogger(options);
   const fetched = await fetchContest(
     fetchFn,
     options.lottery,
@@ -533,7 +545,7 @@ export async function runRefreshPartial(
   options: CliOptions,
   fetchFn: FetchFn = defaultFetch,
 ): Promise<number> {
-  const log = createLogger();
+  const log = createLogger(options);
   const existing = readExistingSafe(options, log);
   if (existing === null) {
     log('ingest.summary', {
@@ -596,7 +608,7 @@ export async function runReconcile(
   options: CliOptions,
   fetchFn: FetchFn = defaultFetch,
 ): Promise<number> {
-  const log = createLogger();
+  const log = createLogger(options);
   const existing = readExistingSafe(options, log);
   if (existing === null) {
     log('ingest.summary', {
@@ -709,7 +721,7 @@ export async function runUnlock(
   options: CliOptions,
   flags: { force?: boolean; expectToken?: string } = {},
 ): Promise<number> {
-  const log = createLogger();
+  const log = createLogger(options);
   const summary = (exitCode: number): void => {
     log('ingest.summary', {
       added: 0,
@@ -790,7 +802,7 @@ export async function runUnlock(
 
 /** `verify`: somente leitura — sha256, schema e consistência. */
 export async function runVerify(options: CliOptions): Promise<number> {
-  const log = createLogger();
+  const log = createLogger(options);
   try {
     await withLock(options.dataDir, options.lottery, 'verify', async () => {
       const existing = readExisting(options.dataDir, options.lottery);
@@ -834,7 +846,7 @@ export async function runAuto(
   options: CliOptions,
   fetchFn: FetchFn = defaultFetch,
 ): Promise<number> {
-  const log = createLogger();
+  const log = createLogger(options);
   const existing = readExistingSafe(options, log);
   if (existing === null) {
     log('ingest.summary', {
@@ -947,7 +959,7 @@ export async function runBackfill(
   fetchFn: FetchFn = defaultFetch,
   spacingMs = 5000,
 ): Promise<number> {
-  const log = createLogger();
+  const log = createLogger(options);
   if (start < 1 || end < start || end - start + 1 > 100_000) {
     log('ingest.summary', {
       added: 0,
