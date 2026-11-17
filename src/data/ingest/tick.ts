@@ -34,16 +34,9 @@
 
 import type { Draw, LotteryId } from '../../lotteries/core/types';
 import { ALLOWED_HOSTNAMES } from '../sources/hosts';
-import { FetchError, type FetchResult } from '../sources/http';
 import { LockBusyError, readExisting, SnapshotCorruptError, withLock } from '../repository/store';
-import {
-  hostAvailableAt,
-  hostStateAt,
-  planNext,
-  recordHostOutcome,
-  type CircuitMap,
-  type HostOutcome,
-} from './schedule';
+import { hostStateAt, planNext, type CircuitMap } from './schedule';
+import { createFetchGuard, guardFetch, GlobalRateLimiter, type FetchGuard } from './net';
 import {
   defaultStatus,
   readStatus,
@@ -79,11 +72,12 @@ export const DAEMON_MAX_SLEEP_MS = 60_000;
  */
 export const DAEMON_MIN_SLEEP_MS = TICK_SPACING_MS;
 
-const CIRCUIT_SKIP = 'fonte pulada: circuito aberto/bloqueado para o host (docs/17 §2.3)';
+/** Espera conservadora após 429 sem `Retry-After` legível (revisão adm-eng). */
+export { RETRY_AFTER_FALLBACK_MS } from './net';
 
 export interface TickOptions {
   dataDir: string;
-  /** Modalidades da passada (o CLI resolve: listEnabled/—all-data/--lottery). */
+  /** Modalidades da passada (o CLI resolve: listEnabled/--all-data/--lottery). */
   lotteries: LotteryId[];
   /** Relógio INJETÁVEL (testes; produção: `() => new Date()`). */
   now?: () => Date;
@@ -118,94 +112,9 @@ type AttemptOutcome = 'ok' | 'failed' | 'lock' | 'not-due';
 const defaultSleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Fila global de 1 req/5 s (docs/17 §2.3): única por passada/tick. */
-export class GlobalRateLimiter {
-  private lastRequestMs: number | null = null;
-
-  constructor(
-    private readonly now: () => Date,
-    private readonly sleep: (ms: number) => Promise<void>,
-    private readonly spacingMs: number,
-  ) {}
-
-  async acquire(): Promise<void> {
-    if (this.lastRequestMs !== null) {
-      const wait = this.lastRequestMs + this.spacingMs - this.now().getTime();
-      if (wait > 0) {
-        await this.sleep(wait);
-      }
-    }
-    this.lastRequestMs = this.now().getTime();
-  }
-}
-
-/** 403 ou corpo com captcha/ShieldSquare = anti-bot (regra 7: sem contorno). */
-function classifyResult(status: number, body: string): HostOutcome {
-  if (status === 403 || /shieldsquare|captcha/i.test(body)) {
-    return 'blocked';
-  }
-  if (status === 429) {
-    return 'http-4xx'; // 4xx fora de 403 não alimenta o circuito (A3)
-  }
-  if (status >= 500) {
-    return 'http-5xx';
-  }
-  if (status >= 400) {
-    return 'http-4xx';
-  }
-  return 'ok';
-}
-
 interface FetchWrapRefs {
-  circuit: CircuitMap;
-  /**
-   * 429 (revisão adm-eng): o `FetchResult` não expõe `Retry-After`, então a
-   * espera é CONSERVADORA (15 min) até o cliente HTTP expor o cabeçalho.
-   */
-  retryAfterAt?: string;
-}
-
-/** Espera conservadora após 429 sem `Retry-After` legível (revisão adm-eng). */
-export const RETRY_AFTER_FALLBACK_MS = 15 * 60_000;
-
-/**
- * Fetch embrulhado da tentativa: filtra hosts com circuito indisponível
- * (sem GET), aplica a fila global e registra o resultado no circuito da
- * modalidade (log `ingest.circuit`). O `run.ts` vê só um `FetchFn`.
- */
-function wrapFetch(
-  base: FetchFn,
-  limiter: GlobalRateLimiter,
-  refs: FetchWrapRefs,
-  lottery: LotteryId,
-  now: () => Date,
-  log: IngestLog,
-): FetchFn {
-  return async (url: string): Promise<FetchResult> => {
-    const host = new URL(url).hostname;
-    if (!hostAvailableAt(refs.circuit, host, now())) {
-      throw new Error(CIRCUIT_SKIP);
-    }
-    await limiter.acquire();
-    let outcome: HostOutcome;
-    try {
-      const result = await base(url);
-      outcome = classifyResult(result.status, result.body);
-      if (result.status === 429) {
-        refs.retryAfterAt = new Date(now().getTime() + RETRY_AFTER_FALLBACK_MS).toISOString();
-      }
-      refs.circuit = recordHostOutcome(refs.circuit, host, outcome, now());
-      if (outcome !== 'ok' || (refs.circuit[host]?.state ?? 'closed') !== 'closed') {
-        log('ingest.circuit', { lottery, host, outcome, state: refs.circuit[host]?.state });
-      }
-      return result;
-    } catch (err) {
-      outcome = err instanceof FetchError && err.code === 'timeout' ? 'timeout' : 'network';
-      refs.circuit = recordHostOutcome(refs.circuit, host, outcome, now());
-      log('ingest.circuit', { lottery, host, outcome, state: refs.circuit[host]?.state });
-      throw err;
-    }
-  };
+  /** Guarda da tentativa (net.ts): fila global + circuito da modalidade. */
+  guard: FetchGuard;
 }
 
 /**
@@ -237,8 +146,6 @@ function lastDrawOf(
   }
 }
 
-const noopDelay = async (): Promise<void> => {};
-
 interface AttemptContext {
   dataDir: string;
   now: () => Date;
@@ -263,7 +170,17 @@ async function attemptModality(ctx: AttemptContext, lottery: LotteryId): Promise
 
   const before = lastDrawOf(ctx.dataDir, lottery);
   const persisted = readStatus(ctx.dataDir, lottery) ?? defaultStatus(lottery, attemptStart);
-  const refs: FetchWrapRefs = { circuit: persisted.circuit ?? {} };
+  // Guarda da tentativa (net.ts): a MESMA fila global do tick (compartilhada
+  // entre modalidades) e o circuito PERSISTIDO da modalidade como ponto de
+  // partida; o guardFetch muta guard.circuit e o tick lê daqui no desfecho.
+  const guard = createFetchGuard({
+    limiter: ctx.limiter,
+    now: ctx.now,
+    log,
+    lottery,
+    circuit: persisted.circuit ?? {},
+  });
+  const refs: FetchWrapRefs = { guard };
 
   // Snapshot corrompido (falha fechada, D23): NÃO busca; registra e recua.
   if (before.corrupt) {
@@ -275,7 +192,7 @@ async function attemptModality(ctx: AttemptContext, lottery: LotteryId): Promise
       windowAttempts: (persisted.windowAttempts ?? 0) + (persisted.phase === 'window' ? 1 : 0),
       health: failures >= 3 ? ('failing' as const) : ('retrying' as const),
       errorClass: 'consistency' as IngestErrorClass,
-      circuit: refs.circuit,
+      circuit: refs.guard.circuit,
       updatedAt: attemptStart.toISOString(),
     };
     const plan = planNext(null, failingStatus, attemptStart, { rng: ctx.rng });
@@ -307,15 +224,15 @@ async function attemptModality(ctx: AttemptContext, lottery: LotteryId): Promise
     return 'not-due';
   }
 
-  // 2) Tentativa (reusa runLatest/runRefreshPartial; espaçamento global no
-  // fetch embrulhado — o delay interno do run.ts fica no-op aqui).
+  // 2) Tentativa (reusa runLatest/runRefreshPartial; o espaçamento global e
+  // o circuito vivem no guardFetch do net.ts — única implementação).
   log('ingest.tick', {
     lottery,
     phase: plan.phase,
     action: plan.action,
     startedAt: attemptStart.toISOString(),
   });
-  const fetch = wrapFetch(ctx.fetchFn, ctx.limiter, refs, lottery, ctx.now, log);
+  const fetch = guardFetch(guard, ctx.fetchFn);
   const events: { event: string }[] = [];
   const attemptLog: IngestLog = (event, fields) => {
     events.push({ event });
@@ -326,7 +243,7 @@ async function attemptModality(ctx: AttemptContext, lottery: LotteryId): Promise
     lottery,
     dryRun: ctx.dryRun,
     catchUpGapLimit: ctx.catchUpGapLimit,
-    delayMs: noopDelay,
+    guard, // o run.ts NÃO re-embrulha (fila única; sem duplo espaçamento)
     log: attemptLog,
   };
 
@@ -346,7 +263,7 @@ async function attemptModality(ctx: AttemptContext, lottery: LotteryId): Promise
     await recordOutcome(ctx, lottery, {
       plan,
       persisted,
-      circuit: refs.circuit,
+      circuit: refs.guard.circuit,
       exitCode: -1,
       errorClass: 'io',
       attemptStart,
@@ -381,7 +298,7 @@ async function attemptModality(ctx: AttemptContext, lottery: LotteryId): Promise
   } else {
     errorClass = 'network'; // EXIT_ALL_SOURCES_FAILED (todas as fontes)
   }
-  if (errorClass === 'network' && allHostsBlocked(refs.circuit, attemptEnd)) {
+  if (errorClass === 'network' && allHostsBlocked(refs.guard.circuit, attemptEnd)) {
     errorClass = 'blocked'; // nada restou na cadeia: anti-bot/indisponibilidade total
   }
 
@@ -401,7 +318,7 @@ async function attemptModality(ctx: AttemptContext, lottery: LotteryId): Promise
   const status = await recordOutcome(ctx, lottery, {
     plan,
     persisted,
-    circuit: refs.circuit,
+    circuit: refs.guard.circuit,
     exitCode,
     errorClass,
     attemptStart,
@@ -410,7 +327,7 @@ async function attemptModality(ctx: AttemptContext, lottery: LotteryId): Promise
     hadNovelty,
     afterContest: after?.lastContest ?? before.lastContest,
     ranRefresh: plan.phase === 'partial',
-    retryAfterAt: refs.retryAfterAt,
+    retryAfterAt: refs.guard.retryAfterAt,
   });
   log('ingest.attempt', {
     lottery,

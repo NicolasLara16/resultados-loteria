@@ -1,0 +1,14 @@
+{
+  "$comment": "Exceções do gate de auditoria (docs/00 D25). Só advisories dev-only, com justificativa e prazo; vencido = gate falha. Validado por scripts/audit-gate.mjs.",
+  "exceptions": [
+    {
+      "id": "GHSA-fc5q-39xc-vjpf",
+      "package": "picomatch",
+      "range": "<=4.0.7",
+      "reason": "ReDoS em extglobs repetidos. Não há versão corrigida publicada (4.0.7 é a última, 2026-08-24). Alcance só em ferramentas de desenvolvimento (vite/vitest, tinyglobby/fdir, typescript-eslint, eslint-plugin-boundaries, eslint-config-next via fast-glob/micromatch), que recebem globs de configuração do próprio repositório, nunca entrada de usuário. Ausente do audit de produção (--omit=dev) e da imagem Docker. A correção sugerida pelo npm (vitest 3.1.4, eslint-config-next 14, eslint-plugin-boundaries 7.2.1) é downgrade major incompatível com Next 16/Vitest 5.",
+      "acceptedBy": "adm-eng",
+      "acceptedAt": "2026-11-17",
+      "expires": "2026-12-17"
+    }
+  ]
+}

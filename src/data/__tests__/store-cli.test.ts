@@ -634,7 +634,10 @@ function options(dataDir: string): CliOptions {
     dryRun: false,
     sources: ['caixaPrimary'],
     sourceBases: { caixaPrimary: baseUrl },
-    delayMs: async () => {}, // teste: sem atraso real entre GETs (assert em teste próprio)
+    clock: {
+      now: () => new Date(0),
+      sleep: async () => {}, // teste: sem atraso real entre GETs (assert em teste próprio)
+    },
   };
 }
 

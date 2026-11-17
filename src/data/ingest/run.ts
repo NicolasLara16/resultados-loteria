@@ -34,6 +34,7 @@ export class LockLostError extends Error {}
 import type { FetchResult } from '../sources/http';
 import { fetchSourceJson } from '../sources/http';
 import { ALLOWED_SOURCES, type SourceId } from '../sources/hosts';
+import { allHostsUnavailable, createFetchGuard, guardFetch, type FetchGuard } from './net';
 
 export const EXIT_OK = 0;
 export const EXIT_ALL_SOURCES_FAILED = 2;
@@ -51,11 +52,20 @@ export interface CliOptions {
   sources?: SourceId[];
   sourceBases?: SourceBases;
   /**
-   * SOMENTE TESTES: atraso entre GETs do catch-up (padrão real: 5000 ms —
-   * regra 7 da equipe e D30). Os testes injetam um no-op para não atrasar a
-   * suíte e para ASSERTIR o espaçamento.
+   * SOMENTE TESTES: relógio/espera/espaçamento do guardião de rede (net.ts)
+   * — a suíte avança o relógio falso na espera e mede o espaçamento sem
+   * atraso real. Produção: relógio real, espera real, 1 req/5 s (regra 7).
    */
-  delayMs?: (ms: number) => Promise<void>;
+  clock?: {
+    now: () => Date;
+    sleep: (ms: number) => Promise<void>;
+    spacingMs?: number;
+  };
+  /**
+   * SOMENTE WORKER (tick/daemon, A5): guarda JÁ criado (fila global do tick
+   * + circuito do status) — os comandos da run* NÃO re-embrulham o fetch.
+   */
+  guard?: FetchGuard;
   /** SOMENTE TESTES: limite de atraso (gap) do catch-up. Padrão 50 (docs/17 §2.2). */
   catchUpGapLimit?: number;
   /**
@@ -65,18 +75,47 @@ export interface CliOptions {
   log?: IngestLog;
 }
 
-/** Espaçamento entre GETs do catch-up (regra 7 da equipe; D30): 1 req/5 s. */
+/** Espaçamento entre GETs (regra 7 da equipe; D30/D54): 1 req/5 s, global. */
 export const CATCH_UP_SPACING_MS = 5_000;
 /** Limite de atraso do catch-up (docs/17 §2.2): acima disso, gap-too-large. */
 export const CATCH_UP_GAP_LIMIT = 50;
-
-const defaultDelayMs = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
 
 export type FetchFn = (url: string) => Promise<FetchResult>;
 
 /** Cliente padrão: HTTPS 443 na allowlist fixa, SSRF-safe (docs/09 §4.3). */
 export const defaultFetch: FetchFn = (url) => fetchSourceJson(url);
+
+/**
+ * Guardião da execução (net.ts, achado MEDIO do auditor-seg): espaçamento
+ * global 1 req/5 s entre QUAISQUER GETs (inclusive entre fontes da cadeia)
+ * e circuito por host com 403/captcha → blocked. Produção usa relógio e
+ * espera reais; testes injetam via `options.clock`; o tick injeta o guarda
+ * pronto via `options.guard` (fila global compartilhada, sem re-embrulho).
+ */
+function ensureGuard(options: CliOptions, lottery: LotteryId, log: IngestLog): FetchGuard {
+  return (
+    options.guard ??
+    createFetchGuard({
+      now: options.clock?.now,
+      sleep: options.clock?.sleep,
+      spacingMs: options.clock?.spacingMs,
+      log,
+      lottery,
+    })
+  );
+}
+
+/**
+ * Fetch EFETIVO de uma execução: o `fetchFn` do chamador (injeção de teste
+ * ou default) embrulhado pelo guarda — a menos que o guard tenha vindo do
+ * tick, caso em que o `fetchFn` JÁ é o guardFetch do tick (sem re-embrulho).
+ */
+function effectiveFetch(options: CliOptions, guard: FetchGuard, fetchFn: FetchFn): FetchFn {
+  if (options.guard) {
+    return fetchFn; // já embrulhado pelo guardFetch do tick (fila única)
+  }
+  return guardFetch(guard, fetchFn);
+}
 
 /** URL por fonte (docs/09 §4.3): montada só com constantes + número inteiro. */
 export type SourceBases = Partial<Record<SourceId, string>>;
@@ -190,8 +229,11 @@ interface FetchChainOutcome {
   rejected: boolean;
 }
 
-/** Percorre a cadeia de fontes; HTTP 500/4xx = tenta a próxima. */
+/** Percorre a cadeia de fontes; HTTP 500/4xx = tenta a próxima. O guarda
+ * (net.ts) espaça CADA GET em ≥ 5 s (inclusive entre fontes) e, com
+ * 403/captcha, BLOQUEIA o host para o resto da execução (regra 7). */
 async function fetchContest(
+  guard: FetchGuard,
   fetchFn: FetchFn,
   lottery: LotteryId,
   contest: number | null,
@@ -243,6 +285,12 @@ async function fetchContest(
       log('ingest.source_failed', { lottery, source, url, error: String(err).slice(0, 160) });
       continue;
     }
+  }
+  if (allHostsUnavailable(guard.circuit, guard.now())) {
+    // Todas as fontes indisponíveis (403/captcha abre `blocked` por 6 h; 5
+    // falhas de rede/5xx abre por 15 min): nada a tentar nesta execução
+    // (regra 7 — nunca se contorna; docs/17 §2.3).
+    log('ingest.all_sources_blocked', { lottery, contest });
   }
   return {
     draw: null,
@@ -365,6 +413,8 @@ export async function runLatest(
   fetchFn: FetchFn = defaultFetch,
 ): Promise<number> {
   const log = createLogger(options);
+  const guard = ensureGuard(options, options.lottery, log);
+  const fetch = effectiveFetch(options, guard, fetchFn);
   const existing = readExistingSafe(options, log);
   if (existing === null) {
     log('ingest.summary', {
@@ -381,7 +431,8 @@ export async function runLatest(
     existing.draws.length > 0 ? (existing.draws[existing.draws.length - 1] as Draw).contest : 0;
 
   const latest = await fetchContest(
-    fetchFn,
+    guard,
+    fetch,
     options.lottery,
     null,
     log,
@@ -464,11 +515,13 @@ export async function runLatest(
   const from = lastSaved + 1;
   const to = Math.min(newest, from + 19); // ≤ 20 por execução
   const pending: Draw[] = [];
-  const delay = options.delayMs ?? defaultDelayMs;
   for (let n = from; n <= to; n++) {
-    await delay(CATCH_UP_SPACING_MS); // 1 req/5 s (regra 7; D30)
+    // Espaçamento 1 req/5 s GLOBAL no guardFetch (net.ts): vale também
+    // ENTRE fontes da cadeia do mesmo concurso (achado MEDIO do
+    // auditor-seg) — nenhum delay extra aqui.
     const fetched = await fetchContest(
-      fetchFn,
+      guard,
+      fetch,
       options.lottery,
       n,
       log,
@@ -508,8 +561,11 @@ export async function runContest(
   fetchFn: FetchFn = defaultFetch,
 ): Promise<number> {
   const log = createLogger(options);
+  const guard = ensureGuard(options, options.lottery, log);
+  const fetch = effectiveFetch(options, guard, fetchFn);
   const fetched = await fetchContest(
-    fetchFn,
+    guard,
+    fetch,
     options.lottery,
     contest,
     log,
@@ -546,6 +602,8 @@ export async function runRefreshPartial(
   fetchFn: FetchFn = defaultFetch,
 ): Promise<number> {
   const log = createLogger(options);
+  const guard = ensureGuard(options, options.lottery, log);
+  const fetch = effectiveFetch(options, guard, fetchFn);
   const existing = readExistingSafe(options, log);
   if (existing === null) {
     log('ingest.summary', {
@@ -577,7 +635,8 @@ export async function runRefreshPartial(
   const incoming: Draw[] = [];
   for (const contest of partials) {
     const fetched = await fetchContest(
-      fetchFn,
+      guard,
+      fetch,
       options.lottery,
       contest,
       log,
@@ -609,6 +668,8 @@ export async function runReconcile(
   fetchFn: FetchFn = defaultFetch,
 ): Promise<number> {
   const log = createLogger(options);
+  const guard = ensureGuard(options, options.lottery, log);
+  const fetch = effectiveFetch(options, guard, fetchFn);
   const existing = readExistingSafe(options, log);
   if (existing === null) {
     log('ingest.summary', {
@@ -649,7 +710,9 @@ export async function runReconcile(
     for (const source of ['caixaPrimary', 'caixaSecondary'] as SourceId[]) {
       const url = buildSourceUrl(source, options.lottery, contest, chainBases(options));
       try {
-        const result = await fetchFn(url);
+        // O guardFetch espaça (1 req/5 s global) e bloqueia o host em
+        // 403/captcha (regra 7) — mesmo no reconcile.
+        const result = await fetch(url);
         const fetchedAt = new Date().toISOString();
         official = {
           draw: lotteryModule.adapt(
@@ -847,6 +910,11 @@ export async function runAuto(
   fetchFn: FetchFn = defaultFetch,
 ): Promise<number> {
   const log = createLogger(options);
+  // Um ÚNICO guarda para toda a execução (latest + refresh + reconcile):
+  // a fila global e o circuito (403 → blocked) atravessam as seções.
+  const guard = ensureGuard(options, options.lottery, log);
+  const fetch = effectiveFetch(options, guard, fetchFn);
+  const guardedOptions: CliOptions = { ...options, guard };
   const existing = readExistingSafe(options, log);
   if (existing === null) {
     log('ingest.summary', {
@@ -884,7 +952,7 @@ export async function runAuto(
       localDate === last.nextDrawDate &&
       ((hour >= 20 && hour <= 23) || (weekday === 0 && hour >= 11 && hour <= 13));
     if (inWindow) {
-      return await runLatestThenRefreshReconcile(options, fetchFn);
+      return await runLatestThenRefreshReconcile(guardedOptions, fetch);
     }
     if (localDate > last.nextDrawDate) {
       // C4 (docs/17 §2.2): janela PERDIDA (worker fora do ar, fonte fora a
@@ -897,7 +965,7 @@ export async function runAuto(
         localDate,
         nextDrawDate: last.nextDrawDate,
       });
-      return await runLatest(options, fetchFn);
+      return await runLatest(guardedOptions, fetch);
     }
     // Antes da janela (ou no dia, antes das 20h/11h): nada (D17; a
     // verificação diária das 09:00 entra no planejador da A3).
@@ -920,7 +988,7 @@ export async function runAuto(
     // C4: sem nextDrawDate no payload → CATCH-UP (não "saia sem fazer nada"):
     // `latest` acha o concurso novo mesmo sem agenda declarada.
     log('auto.catch_up', { lottery: options.lottery, reason: 'no_next_draw_date' });
-    return await runLatest(options, fetchFn);
+    return await runLatest(guardedOptions, fetch);
   } else {
     // C4/bootstrap: snapshot vazio → bootstrap de 1 concurso (docs/17 §2.2;
     // NÃO é backfill, D36 suspenso — o catch-up contíguo cobre o histórico).
@@ -928,7 +996,7 @@ export async function runAuto(
       lottery: options.lottery,
       note: 'snapshot vazio: bootstrap de 1 concurso (docs/17 §2.2)',
     });
-    return await runLatest(options, fetchFn);
+    return await runLatest(guardedOptions, fetch);
   }
 }
 
@@ -979,13 +1047,16 @@ export async function runBackfill(
       const existing = readExisting(options.dataDir, options.lottery);
       let draws = existing.draws;
       let batch: Draw[] = [];
+      const guard = ensureGuard(options, options.lottery, log);
+      const fetch = effectiveFetch(options, guard, fetchFn);
       for (let contest = start; contest <= end; contest++) {
         const existingContest = draws.find((d) => d.contest === contest);
         if (existingContest && existingContest.status === 'completo') {
           continue; // já temos completo: pulamos (idempotente)
         }
         const fetched = await fetchContest(
-          fetchFn,
+          guard,
+          fetch,
           options.lottery,
           contest,
           log,

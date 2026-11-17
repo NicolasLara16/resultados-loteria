@@ -8,8 +8,9 @@
  *    `/api/<id>/latest`). O sufixo de "último" foi corrigido em 17/11/2026
  *    após sonda real: sem ele a guidi devolve corpo vazio e a
  *    loteriascaixa devolve o histórico completo (> 1 MB).
- * 2. `runLatest` ESPAÇA os GETs do catch-up (1 req/5 s): o atraso é
- *    injetável (`delayMs`) — os testes gravam as chamadas em vez de dormir.
+ * 2. `runLatest` ESPAÇA os GETs do catch-up (1 req/5 s): o espaçamento vive
+ *    no guardFetch (net.ts, achado MEDIO do auditor-seg) e o relógio/espera
+ *    são INJETÁVEIS — os testes medem os instantes no relógio falso.
  * 3. A2 (docs/17 §2.2): catch-up CONTÍGUO a partir de `lastSaved + 1`
  *    (corrige C5 — nunca pula para `newest − 19`), limite de 20 por
  *    execução, `gap-too-large` acima do limite (padrão 50) e BOOTSTRAP de
@@ -63,14 +64,22 @@ function fakeMegaSource(latest: number): {
   };
 }
 
-const noDelay = async (): Promise<void> => {};
+/**
+ * Relógio/espera falsos PADRÃO dos testes da CLI (o guarda de rede, net.ts,
+ * espaça no relógio falso: sem atraso real e com espaçamento mensurável).
+ */
+const fakeClock = { current: Date.parse('2026-11-17T20:00:00Z') };
+const fakeNow = (): Date => new Date(fakeClock.current);
+const fakeSleep = async (ms: number): Promise<void> => {
+  fakeClock.current += ms;
+};
 
 function baseOptions(dir: string, overrides: Partial<CliOptions> = {}): CliOptions {
   return {
     dataDir: dir,
     lottery: 'megasena',
     dryRun: false,
-    delayMs: noDelay,
+    clock: { now: fakeNow, sleep: fakeSleep, spacingMs: CATCH_UP_SPACING_MS },
     ...overrides,
   };
 }
@@ -110,16 +119,22 @@ describe('buildSourceUrl — contrato por fonte e modalidade (listWithData)', ()
 
 describe('runLatest — espaçamento do catch-up (1 req/5 s, injetável)', () => {
   let dir = '';
-  let delays: number[];
+  let clock: { current: number };
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'catch-up-spacing-'));
-    delays = [];
+    clock = { current: Date.parse('2026-11-17T20:00:00Z') };
   });
 
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
   });
+
+  /** Relógio falso: a espera AVANÇA o relógio (espaçamento sem custo real). */
+  const fakeNow = (): Date => new Date(clock.current);
+  const fakeSleep = async (ms: number): Promise<void> => {
+    clock.current += ms;
+  };
 
   /** Snapshot com último = 3084 (fixture real), como nos testes da CLI. */
   function seedSnapshot(contest: number): void {
@@ -148,59 +163,69 @@ describe('runLatest — espaçamento do catch-up (1 req/5 s, injetável)', () =>
     });
   }
 
-  /** Fonte fake: responde a fixture 3084 para qualquer URL. */
-  function fakeFetch(): { fetch: (url: string) => Promise<FetchResult>; calls: () => number } {
+  /** Fonte fake TIMED: serve a fixture com o numero pedido e registra o
+   * instante (relógio falso) de cada GET. */
+  function fakeTimedFetch(latest: number): {
+    fetch: (url: string) => Promise<FetchResult>;
+    calls: () => number;
+    instants: number[];
+  } {
     const fixtures = join(process.cwd(), 'tests', 'fixtures', 'megasena');
     const body = readFileSync(join(fixtures, '3084.caixa.json'), 'utf8');
     let calls = 0;
+    const instants: number[] = [];
     return {
-      fetch: async () => {
+      fetch: async (url: string): Promise<FetchResult> => {
         calls += 1;
-        return { status: 200, body, sha256: 'a'.repeat(64) };
+        instants.push(clock.current);
+        const match = /\/(\d+)$/.exec(url);
+        const contest = match ? Number(match[1]) : latest;
+        const cloned = { ...(JSON.parse(body) as Record<string, unknown>), numero: contest };
+        return { status: 200, body: JSON.stringify(cloned), sha256: 'a'.repeat(64) };
       },
       calls: () => calls,
+      instants,
     };
   }
 
-  it('espaça CADA GET pendente em 5 s (atraso injetado grava as chamadas)', async () => {
+  it('espaça CADA GET pendente em 5 s (guarda de rede, relógio falso)', async () => {
     seedSnapshot(3084);
-    const { fetch, calls } = fakeFetch();
+    const { fetch, calls, instants } = fakeTimedFetch(3086); // gap 2: 3085 + 3086
     const code = await runLatest(
       {
         dataDir: dir,
         lottery: 'megasena',
         dryRun: true, // nada é gravado; o foco é o espaçamento
-        delayMs: async (ms) => {
-          delays.push(ms);
-        },
+        clock: { now: fakeNow, sleep: fakeSleep, spacingMs: CATCH_UP_SPACING_MS },
       },
       fetch,
     );
     expect(code).toBe(0);
-    expect(calls()).toBeGreaterThanOrEqual(1);
-    expect(delays.length).toBe(calls() - 1); // nenhum atraso antes do 1º GET
-    for (const delay of delays) {
-      expect(delay).toBe(CATCH_UP_SPACING_MS); // 5000 ms
+    expect(calls()).toBe(3); // latest + 3085 + 3086
+    // ≥ 5 s entre QUAISQUER GETs (o guardFetch espaça a cadeia inteira):
+    for (let i = 1; i < instants.length; i++) {
+      expect(instants[i]! - instants[i - 1]!, `GET ${i}`).toBeGreaterThanOrEqual(
+        CATCH_UP_SPACING_MS,
+      );
     }
     expect(readExisting(dir, 'megasena').draws.map((d) => d.contest)).toEqual([3084]);
   });
 
   it('sem pendências (nada novo), nenhum atraso é acionado', async () => {
     seedSnapshot(3084);
-    const { fetch } = fakeFetch();
+    const { fetch, calls, instants } = fakeTimedFetch(3084);
     const code = await runLatest(
       {
         dataDir: dir,
         lottery: 'megasena',
         dryRun: true,
-        delayMs: async (ms) => {
-          delays.push(ms);
-        },
+        clock: { now: fakeNow, sleep: fakeSleep, spacingMs: CATCH_UP_SPACING_MS },
       },
       fetch,
     );
     expect(code).toBe(0);
-    expect(delays).toEqual([]); // latest → nada novo → 0 pendências → 0 atrasos
+    expect(calls()).toBe(1); // só o "latest"
+    expect(instants.length).toBe(1); // nenhuma espera
   });
 });
 

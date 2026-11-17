@@ -31,10 +31,11 @@ jobs:
           cache: npm
       # Lockfile versionado; sem scripts de instalação (nenhum é necessário no Linux).
       - run: npm ci --ignore-scripts
-      # D25: basic-ftp fixado via "overrides" (cadeia do @lhci/cli). Exceção documentada:
-      # moderadas de minimatch só em ferramentas de lint (dev). Nunca usar audit fix --force.
-      - name: Auditoria de advisories (BLOQUEANTE em high/critical, dev + prod)
-        run: npm audit --audit-level=high
+      # D25: basic-ftp fixado via "overrides" (cadeia do @lhci/cli). Altos/críticos
+      # BLOQUEIAM, exceto exceções dev-only COM PRAZO em audit-allowlist.json
+      # (scripts/audit-gate.mjs). Nunca usar audit fix --force.
+      - name: Auditoria de advisories (BLOQUEANTE em high/critical, dev + prod, exceções datadas)
+        run: npm run audit:gate
       - name: Auditoria de dependências de produção (BLOQUEANTE em moderate+)
         run: npm audit --omit=dev --audit-level=moderate
       - run: npm run format:check

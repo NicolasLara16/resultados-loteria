@@ -23,7 +23,8 @@
     "ci": "npm run lint && npm run typecheck && npm test && npm run build",
     "ingest": "npm run build:cli && node dist/cli/scripts/ingest.js",
     "ingest:tick": "npm run build:cli && node dist/cli/scripts/ingest.js tick --all",
-    "ingest:daemon": "npm run build:cli && node dist/cli/scripts/ingest.js daemon"
+    "ingest:daemon": "npm run build:cli && node dist/cli/scripts/ingest.js daemon",
+    "audit:gate": "node scripts/audit-gate.mjs"
   },
   "dependencies": {
     "next": "16.4.6",
@@ -50,7 +51,7 @@
     "prettier": "3.10.1",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.72.2",
+    "typescript-eslint": "8.73.0",
     "vitest": "5.1.0"
   },
   "overrides": {

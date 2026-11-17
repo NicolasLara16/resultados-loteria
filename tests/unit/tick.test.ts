@@ -27,13 +27,13 @@ import { writeSnapshot } from '../../src/data/repository/store';
 import { defaultStatus, readStatus, writeStatus } from '../../src/data/ingest/status';
 import { brtInstant } from '../../src/data/ingest/schedule';
 import {
-  GlobalRateLimiter,
   RETRY_AFTER_FALLBACK_MS,
   runDaemon,
   runTick,
   tickOnce,
   type TickOptions,
 } from '../../src/data/ingest/tick';
+import { GlobalRateLimiter } from '../../src/data/ingest/net';
 import type { FetchResult } from '../../src/data/sources/http';
 import type { IngestLog } from '../../src/data/ingest/run';
 
