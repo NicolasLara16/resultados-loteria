@@ -34,18 +34,18 @@ export function StaleBanner({
   ultimoContest = null,
 }: StaleBannerProps) {
   if (modo === 'contexto') {
-    // docs/19 §1.3, linha 3 da matriz: só o contexto complementar. Sem
-    // parêntese órfão quando o concurso não vem (parecer BAIXA-2).
-    const concursoTexto = ultimoContest !== null ? `Último concurso salvo: ${ultimoContest} ` : '';
+    // docs/19 §1.3 linha 3 + MV2-11: só o contexto complementar, SEM
+    // parêntese órfão quando o concurso não vem.
+    const contexto =
+      ultimoContest !== null
+        ? `Último concurso salvo: ${ultimoContest} (${formatDateBR(drawDate)}).`
+        : `Último resultado de ${formatDateBR(drawDate)}.`;
     return (
       <div
         role="status"
         className="rounded-card border border-warning bg-warning/10 p-3 text-sm text-warning"
       >
-        <p>
-          {concursoTexto}({formatDateBR(drawDate)}). Confirme sempre no canal oficial da CAIXA antes
-          de descartar bilhetes.
-        </p>
+        <p>{contexto} Confirme sempre no canal oficial da CAIXA antes de descartar bilhetes.</p>
       </div>
     );
   }

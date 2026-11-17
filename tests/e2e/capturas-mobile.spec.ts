@@ -11,6 +11,7 @@ import {
   medirAlvos,
   medirAlturaPrimeiroConteudo,
   medirFixos,
+  medirHeader,
   medirTextos,
   subirServidorAuxiliar,
   urlAux,
@@ -37,11 +38,14 @@ import {
 test.skip(process.env.CAPTURAS_MOBILE !== '1', 'Evidência mobile: rode com CAPTURAS_MOBILE=1');
 
 const SAIDA = join('test-results', 'capturas-mobile');
+// MV2 (docs/19 §6.5): 360×640, 390×844 e PAISAGEM 640×360, claro e escuro.
 const COMBOS = [
   { largura: 360, altura: 640, esquema: 'claro' },
   { largura: 360, altura: 640, esquema: 'escuro' },
   { largura: 390, altura: 844, esquema: 'claro' },
   { largura: 390, altura: 844, esquema: 'escuro' },
+  { largura: 640, altura: 360, esquema: 'claro' },
+  { largura: 640, altura: 360, esquema: 'escuro' },
 ] as const;
 
 let fonteDir: string | null = null;
@@ -181,7 +185,8 @@ test.describe('volante de cada modalidade nos 5 estados (mobile)', () => {
   }
 });
 
-test.describe('medidas objetivas (360 e 390, claro)', () => {
+test.describe('medidas objetivas (360, 390 e 640 paisagem; claro)', () => {
+  const ALTURA_POR_LARGURA: Record<number, number> = { 360: 640, 390: 844, 640: 360 };
   const TELAS: { tela: string; caminho: string; primeiroUtil: string }[] = [
     { tela: 'home', caminho: '/', primeiroUtil: 'main section h2' },
     {
@@ -211,10 +216,10 @@ test.describe('medidas objetivas (360 e 390, claro)', () => {
     },
   ];
 
-  for (const largura of [360, 390] as const) {
+  for (const largura of [360, 390, 640] as const) {
     test(`medidas — ${largura}px`, async ({ page }) => {
       test.setTimeout(240_000);
-      const altura = largura === 360 ? 640 : 844;
+      const altura = ALTURA_POR_LARGURA[largura]!;
       await page.setViewportSize({ width: largura, height: altura });
       await page.emulateMedia({ colorScheme: 'light' });
 
@@ -226,6 +231,7 @@ test.describe('medidas objetivas (360 e 390, claro)', () => {
         medidas.push({
           tela: `${tela}@${largura}`,
           largura,
+          alturaHeader: await medirHeader(page),
           alturaPrimeiroConteudo: await medirAlturaPrimeiroConteudo(page, primeiroUtil),
           alvosMenores44: alvos.m44,
           alvosMenores24: alvos.m24,
@@ -269,7 +275,7 @@ test.describe('medidas objetivas (360 e 390, claro)', () => {
         telas: medidas,
         limitacoes: [
           'Teclado virtual do SO não é emulável pelo Playwright (registrado como limitação).',
-          'Menu: o header NÃO tem gaveta/hambúrguer — a lista de modalidades fica sempre aberta e quebra em linhas (ver mob-menu-fechado-*).',
+          'MV2-01: no mobile o menu é <details> "Loterias" nativo (ver mob-menu-fechado-*); sem JS.',
         ],
       };
       writeFileSync(join(SAIDA, `medidas-${largura}.json`), JSON.stringify(relatorio, null, 2));
@@ -282,6 +288,7 @@ test.describe('medidas objetivas (360 e 390, claro)', () => {
       ];
       for (const m of medidas) {
         linhas.push(`## ${m.tela}`);
+        linhas.push(`- Altura do header: ${m.alturaHeader ?? '?'}px (MV2-01: <= 60px no mobile).`);
         linhas.push(`- 1º conteúdo útil a ${m.alturaPrimeiroConteudo ?? '?'}px de página.`);
         linhas.push(
           `- Alvos < 44px: ${m.alvosMenores44.length} (ex.: ${m.alvosMenores44

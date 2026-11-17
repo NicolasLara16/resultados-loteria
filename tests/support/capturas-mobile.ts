@@ -202,6 +202,7 @@ export interface MedidaAlvo {
 export interface MedidasTela {
   tela: string;
   largura: number;
+  alturaHeader: number | null;
   alturaPrimeiroConteudo: number | null;
   alvosMenores44: MedidaAlvo[];
   alvosMenores24: MedidaAlvo[];
@@ -209,7 +210,8 @@ export interface MedidasTela {
   fixosSticky: { tag: string; classe: string; pos: string; altura: number }[];
 }
 
-/** Mede alvos de toque (elementos interativos) < 44×44 e < 24×24. */
+/** Mede alvos de toque (elementos interativos) < 44×44 e < 24×24.
+ *  Exclui elementos `sr-only` (ex.: skip link) — não são alvos reais. */
 export async function medirAlvos(page: Page): Promise<{ m44: MedidaAlvo[]; m24: MedidaAlvo[] }> {
   const alvos = (await page.evaluate(() => {
     const seletor = 'a[href], button, [role="checkbox"], input, select, summary, [role="button"]';
@@ -218,7 +220,9 @@ export async function medirAlvos(page: Page): Promise<{ m44: MedidaAlvo[]; m24: 
       .filter((el) => {
         const r = el.getBoundingClientRect();
         const cs = getComputedStyle(el);
-        return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden';
+        if (r.width <= 0 || r.height <= 0 || cs.visibility === 'hidden') return false;
+        // Skip links e rótulos sr-only não são alvos de toque reais.
+        return !`${el.className}`.includes('sr-only');
       })
       .map((el) => {
         const r = el.getBoundingClientRect();
@@ -239,6 +243,15 @@ export async function medirAlvos(page: Page): Promise<{ m44: MedidaAlvo[]; m24: 
     m44: alvos,
     m24: alvos.filter((a) => a.w < 24 || a.h < 24),
   };
+}
+
+/** Altura do <header> (MV2-01: <= 60px no mobile). */
+export async function medirHeader(page: Page): Promise<number | null> {
+  return (await page.evaluate(() => {
+    const header = document.querySelector('header');
+    if (!header) return null;
+    return Math.round(header.getBoundingClientRect().height);
+  })) as number | null;
 }
 
 /** Textos com fonte < 14px (contagem + amostras). */

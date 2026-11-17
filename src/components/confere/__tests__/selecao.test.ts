@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import { completarSelecao, limparSelecao, toggleDezena, vizinhoGrade } from '../selecao';
 
+/** RNG determinístico que devolve 1, 2, 3, … em sequência (para o teste). */
+function randomIntDeterministico(): (min: number, max: number) => number {
+  let proximo = 0;
+  return (min) => min + proximo++;
+}
+
 describe('selecao (helpers puros do volante, docs/10 §3.2/§5.1)', () => {
   it('toggleDezena adiciona em ordem crescente e remove sem duplicar', () => {
     expect(toggleDezena([], 10, 20)).toEqual([10]);
@@ -18,9 +24,9 @@ describe('selecao (helpers puros do volante, docs/10 §3.2/§5.1)', () => {
     expect(limparSelecao()).toEqual([]);
   });
 
-  it('completarSelecao preenche até o mínimo sem repetir dezenas', () => {
+  it('completarSelecao preenche até o mínimo sem repetir dezenas (RNG injetado, UX-7)', () => {
     const universo = { min: 1, max: 60 };
-    const resultado = completarSelecao([5, 30], 6, universo);
+    const resultado = completarSelecao([5, 30], 6, universo, randomIntDeterministico());
     expect(resultado).toHaveLength(6);
     expect(new Set(resultado).size).toBe(6);
     expect(resultado).toContain(5);
@@ -32,10 +38,16 @@ describe('selecao (helpers puros do volante, docs/10 §3.2/§5.1)', () => {
     }
   });
 
+  it('completarSelecao usa o RNG injetado e nunca Math.random (MV2-11)', () => {
+    // RNG determinístico: com [5,30] e alvo 6, completa com 1, 2, 3, 4 (ordem).
+    const resultado = completarSelecao([5, 30], 6, { min: 1, max: 60 }, randomIntDeterministico());
+    expect(resultado).toEqual([1, 2, 3, 4, 5, 30]);
+  });
+
   it('completarSelecao não faz nada quando já há dezenas suficientes', () => {
-    expect(completarSelecao([1, 2, 3, 4, 5, 6], 6, { min: 1, max: 60 })).toEqual([
-      1, 2, 3, 4, 5, 6,
-    ]);
+    expect(
+      completarSelecao([1, 2, 3, 4, 5, 6], 6, { min: 1, max: 60 }, randomIntDeterministico()),
+    ).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
   it('vizinhoGrade: navegação em grade de 6 colunas (mobile)', () => {

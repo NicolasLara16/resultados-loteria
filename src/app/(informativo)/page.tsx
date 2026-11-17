@@ -43,19 +43,20 @@ export default async function HomePage() {
   );
 
   return (
-    <Container className="py-8 sm:py-12">
+    <Container className="py-4 sm:py-10">
       <JsonLd data={[websiteJsonLd(BASE_URL), organizationJsonLd(BASE_URL)]} />
       <h1 className="text-2xl font-bold sm:text-3xl">Portal de Loterias</h1>
-      <p className="mt-2 max-w-prose text-text-muted">
-        Resultados e conferência de apostas das loterias CAIXA, gratuito e sem cadastro. A
-        conferência roda 100% no seu navegador, sem enviar ou armazenar apostas.
+      {/* MV2-04 (docs/19 §6.4): subtítulo condensado para o 1º card subir. */}
+      <p className="mt-1 max-w-prose text-sm text-text-muted">
+        Resultados e conferência das loterias CAIXA, gratuito: a conferência roda 100% no seu
+        navegador, sem enviar ou armazenar apostas.
       </p>
-      <div className="mt-6 flex flex-wrap gap-3">
+      <div className="mt-4 flex flex-wrap gap-3">
         {/* D21: cruza root layout — recarga completa obrigatória, nunca next/link. */}
         <Button href="/conferir">Conferir apostas</Button>
       </div>
 
-      <section aria-label="Últimos resultados" className="mt-8">
+      <section aria-label="Últimos resultados" className="mt-6">
         <h2 className="text-lg font-semibold">Últimos resultados</h2>
         <p className="mt-1 text-xs text-text-muted sm:text-sm">
           Carimbos e datas no horário de Brasília.
@@ -64,8 +65,12 @@ export default async function HomePage() {
           {ultimos.map(({ modulo, estado, status }) => (
             <Card key={modulo.id}>
               <div className="flex flex-wrap items-center justify-between gap-2">
+                {/* MV2-04: link de título >= 44×44 (alvo de toque). */}
                 <h3 className="text-base font-semibold">
-                  <a href={`/${modulo.slug}`} className="underline-offset-2 hover:underline">
+                  <a
+                    href={`/${modulo.slug}`}
+                    className="inline-flex min-h-11 items-center py-1 underline-offset-2 hover:underline"
+                  >
                     {modulo.name}
                   </a>
                 </h3>

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Container } from '@/components/layout/Container';
 import { DrawNumbers } from '@/components/lottery/DrawNumbers';
@@ -171,8 +172,9 @@ export default async function LoteriaPage({ params }: PageProps) {
               </div>
             )}
             <div className="mt-6">
-              {/* D21: cruza root layout — recarga completa obrigatória, nunca next/link. */}
-              <a href={`/${lottery.slug}/conferir`}>Conferir apostas da {lottery.name}</a>
+              {/* MV2-04 (docs/19 §6.4): CTA >= 44×44 — D21: cruza root layout,
+                  recarga completa obrigatória, nunca next/link. */}
+              <Button href={`/${lottery.slug}/conferir`}>Conferir apostas da {lottery.name}</Button>
             </div>
           </Card>
         </>
@@ -184,8 +186,8 @@ export default async function LoteriaPage({ params }: PageProps) {
               ÚNICO abaixo do h1 (sem duplicar selo/role=status aqui). */}
           <UnavailableNotice reason={estado.reason} />
           <div className="mt-6">
-            {/* D21: cruza root layout — recarga completa obrigatória, nunca next/link. */}
-            <a href={`/${lottery.slug}/conferir`}>Conferir apostas da {lottery.name}</a>
+            {/* MV2-04: CTA >= 44×44 (D21: documento completo, nunca next/link). */}
+            <Button href={`/${lottery.slug}/conferir`}>Conferir apostas da {lottery.name}</Button>
           </div>
         </div>
       )}

@@ -4,8 +4,11 @@
  * terceiro). Todos os links são <a href> nativos: navegar entre o informativo
  * e as ferramentas é sempre documento completo, nunca transição cliente.
  *
- * docs/15 §8.4 item 3: as modalidades vêm de `listEnabled()` — nenhum link
- * exclusivo da Mega-Sena fica hardcoded no header.
+ * MV2-01 (docs/19 §6.4, Revisão mobile v2): em < 768px a barra fica em LINHA
+ * ÚNICA (min-h-14, ≤ 60px) com marca à esquerda, CTA "Conferir" (min-h-11) e
+ * o menu das modalidades num `<details><summary>` NATIVO "Loterias" (0 KB de
+ * JS; painel absoluto abaixo da barra, itens com min-h-11). Em >= 768px
+ * mantém a barra horizontal completa. Alvos >= 44×44 no mobile (WCAG 2.5.8).
  */
 import { listEnabled } from '@/lotteries/core/registry';
 
@@ -13,8 +16,51 @@ export function Header() {
   const modalidades = listEnabled();
   return (
     <header className="border-b border-border bg-surface">
-      <nav aria-label="Navegação principal" className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-        <ul className="flex min-h-14 flex-wrap items-center gap-x-6 gap-y-2 py-2">
+      <nav aria-label="Navegação principal">
+        {/* MOBILE (< 768px): linha única com menu <details> nativo. */}
+        <div className="flex min-h-14 max-h-[60px] items-center justify-between gap-1 px-3 md:hidden">
+          {/* D21: barra compartilhada com (ferramentas) — <a href>, nunca Link. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- D21: recarga completa */}
+          <a
+            href="/"
+            className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap py-2 text-base font-semibold text-text no-underline hover:underline"
+          >
+            Portal de Loterias
+          </a>
+          <div className="flex items-center gap-1">
+            {/* D21: cruza root layout — documento completo, nunca next/link. */}
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- D21: recarga completa */}
+            <a
+              href="/conferir"
+              className="inline-flex min-h-11 items-center whitespace-nowrap px-2 py-2 text-sm font-semibold text-text no-underline hover:underline"
+            >
+              Conferir
+            </a>
+            <details className="relative">
+              <summary className="inline-flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center whitespace-nowrap rounded-lg px-2 text-sm font-semibold text-text hover:bg-surface-muted [&::-webkit-details-marker]:hidden">
+                Loterias ▾
+              </summary>
+              {/* Painel absoluto (não empurra o conteúdo; D21: <a href>). */}
+              <div className="absolute left-0 right-0 top-full z-30 rounded-b-xl border-b border-border bg-surface shadow-lg">
+                <ul className="py-1">
+                  {modalidades.map((modulo) => (
+                    <li key={modulo.id}>
+                      <a
+                        href={`/${modulo.slug}`}
+                        className="flex min-h-11 items-center px-4 text-sm text-text no-underline hover:bg-surface-muted"
+                      >
+                        {modulo.name}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        {/* DESKTOP (>= 768px): barra horizontal completa (comportamento atual). */}
+        <ul className="hidden w-full max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2 sm:px-6 md:flex md:mx-auto md:min-h-14">
           <li className="mr-auto">
             {/* D21: Header é compartilhado com (ferramentas), onde next/link é proibido;
                 navegação entre classes é sempre documento completo. */}

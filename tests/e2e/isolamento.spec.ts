@@ -9,6 +9,18 @@ import { expect, type Page, test } from '@playwright/test';
 
 const MARKER_PROP = '__isolamentoC0';
 
+/**
+ * MV2-01 (docs/19 §6.4): em < 768px o menu "Loterias" é um <details> nativo
+ * — os links só ficam visíveis após abrir o summary (no >= 768px a barra é
+ * horizontal e o summary está oculto: nada a fazer).
+ */
+async function abrirMenuLoterias(page: Page): Promise<void> {
+  const summary = page.locator('nav[aria-label="Navegação principal"] details > summary');
+  if ((await summary.count()) > 0 && (await summary.isVisible())) {
+    await summary.click();
+  }
+}
+
 /** Marca o documento atual na memória do JS; sobrevive a transições SPA. */
 async function marcarDocumento(page: Page) {
   await page.evaluate((m) => {
@@ -54,11 +66,14 @@ test.describe('Isolamento D21: conferidor sempre em documento novo', () => {
       await page.goto('/');
       await marcarDocumento(page);
       const nav = page.locator('nav[aria-label="Navegação principal"]');
+      await abrirMenuLoterias(page); // MV2-01: <details> "Loterias" no mobile
       if (menu !== null) {
         // O menu leva à hub informativa; dali o CTA cruza para o conferidor.
+        // :visible desambigua o link do menu <details> (mobile) do link da
+        // barra horizontal (desktop) — dois <a> no mesmo nav (MV2-01).
         await Promise.all([
           page.waitForURL(`/${destino.split('/')[1]}`),
-          nav.locator('a', { hasText: menu }).click(),
+          nav.locator('a:visible', { hasText: menu }).click(),
         ]);
         await marcarDocumento(page);
         const cta = page.locator('main a', { hasText: 'Conferir apostas da' }).first();
@@ -66,7 +81,9 @@ test.describe('Isolamento D21: conferidor sempre em documento novo', () => {
       } else {
         await Promise.all([
           page.waitForURL(destino),
-          nav.locator('a', { hasText: 'Conferir apostas' }).click(),
+          // "Conferir" casa o CTA da barra mobile (curto, MV2-01) e o da
+          // desktop ("Conferir apostas"); :visible fica com o da classe.
+          nav.locator('a:visible', { hasText: 'Conferir' }).click(),
         ]);
       }
       await expectDocumentoNovo(page, `http://127.0.0.1:3000${destino}`);
@@ -119,7 +136,9 @@ test.describe('Isolamento D21: conferidor sempre em documento novo', () => {
     const cta = page.locator('main a', { hasText: 'Conferir apostas da' }).first();
     await Promise.all([page.waitForURL('/mega-sena/conferir'), cta.click()]);
     // Volta pelo link do header (D21: <a href>, documento completo).
-    const linkVolta = page.locator('nav[aria-label="Navegação principal"] a', {
+    await abrirMenuLoterias(page); // MV2-01: <details> "Loterias" no mobile
+    // :visible desambigua o <a> do menu (mobile) do da barra (desktop).
+    const linkVolta = page.locator('nav[aria-label="Navegação principal"] a:visible', {
       hasText: 'Mega-Sena',
     });
     await Promise.all([page.waitForURL('/mega-sena'), linkVolta.click()]);

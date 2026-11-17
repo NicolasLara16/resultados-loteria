@@ -272,7 +272,15 @@ test.describe('MEDIO-2: sentinela de aposta nas rotas de conferência', () => {
       await auditarUrlEHash(page, `${cfg.rota} pós-aposta`, formas);
 
       // De volta ao informativo (documento completo, B1/D21).
-      const linkVolta = page.locator(`nav[aria-label="Navegação principal"] a[href="${cfg.hub}"]`);
+      // MV2-01: no mobile o link do header fica dentro do <details> "Loterias";
+      // :visible desambigua o <a> do menu (mobile) do da barra (desktop).
+      const summaryMenu = page.locator('nav[aria-label="Navegação principal"] details > summary');
+      if ((await summaryMenu.count()) > 0 && (await summaryMenu.isVisible())) {
+        await summaryMenu.click();
+      }
+      const linkVolta = page.locator(
+        `nav[aria-label="Navegação principal"] a:visible[href="${cfg.hub}"]`,
+      );
       await Promise.all([page.waitForURL(cfg.hub), linkVolta.click()]);
       await documentoEhNovo(page, `${cfg.rota} volta ao informativo`);
       await marcarDocumentoSuporte(page);

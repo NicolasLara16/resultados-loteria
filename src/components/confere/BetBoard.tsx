@@ -166,7 +166,11 @@ export function BetBoard({ lotteryId, draw, contest }: BetBoardProps) {
           </button>
           <button
             type="button"
-            onClick={() => setSelected((atual) => completarSelecao(atual, pick.min, universe))}
+            onClick={() =>
+              setSelected((atual) =>
+                completarSelecao(atual, pick.min, universe, randomIntInclusive),
+              )
+            }
             disabled={limitReached}
             className={`inline-flex min-h-11 items-center justify-center rounded-xl border-[1.5px] border-border bg-surface px-4 text-sm font-semibold text-text hover:border-accent disabled:cursor-not-allowed disabled:opacity-50${espelhar ? '' : ' sm:col-span-2'}`}
           >
