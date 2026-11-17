@@ -22,14 +22,16 @@ export function VolanteCard({
   // de 360px (com p-3.5 eram 23,4px — abaixo da WCAG 2.5.8).
   return (
     <div
-      className={`volante-theme theme-${themeToken} relative rounded-2xl border-2 border-accent bg-paper p-3 sm:p-4`}
+      className={`volante-theme theme-${themeToken} relative rounded-2xl border-2 border-accent bg-paper p-2 sm:p-4`}
     >
       {/* Picote (borda interna tracejada, protótipo .slip::before). */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-1.5 rounded-xl border border-dashed border-paper-line"
       />
-      <div className="relative px-1 pt-1">
+      {/* MV2-05 (docs/19 §6.4): sem o px-1 redundante no mobile — o ganho de
+          área leva as células da grade 10-col a ~30px@360 / ~33px@390. */}
+      <div className="relative sm:px-1 sm:pt-1">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-xl font-extrabold tracking-tight text-accent sm:text-2xl">{name}</h3>
           <small className="text-xs text-text-muted">{resumo}</small>

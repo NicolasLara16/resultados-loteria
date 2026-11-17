@@ -31,6 +31,13 @@ body {
   color: var(--semantic-text);
 }
 
+/* MV2-03 (docs/19 §6.4): rolagens programáticas deixam 84px livres embaixo —
+ * compensa a barra inferior sticky do conferidor (mobile) para que botões e
+ * o resultado nunca fiquem cobertos por ela. Inofensivo no desktop. */
+html {
+  scroll-padding-bottom: 84px;
+}
+
 /* Pulsar único de destaque de acerto (Ball hit, docs/10 §3.1); o bloco
  * prefers-reduced-motion acima reduz a duração a 0,01ms automaticamente. */
 @keyframes pulse-once {

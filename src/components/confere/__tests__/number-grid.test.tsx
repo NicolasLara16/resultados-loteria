@@ -35,7 +35,8 @@ describe('NumberGrid (volante interativo, visual do protótipo + docs/10 §3.2/�
     expect(html).toContain('aspect-square');
     expect(html).toContain('min-h-6');
     expect(html).toContain('sm:min-h-9');
-    expect(html).toContain('gap-1 sm:gap-1.5');
+    // MV2-05: gap de 3px no mobile (células ~30px@360) e 6px no desktop.
+    expect(html).toContain('gap-[3px] sm:gap-1.5');
   });
 
   it('tema da grade é dinâmico (nunca theme-mega-sena fixo)', () => {

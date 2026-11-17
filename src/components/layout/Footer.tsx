@@ -10,7 +10,7 @@ export function Footer() {
           Site independente, sem vínculo com a CAIXA. O comprovante oficial de qualquer prêmio é o
           bilhete impresso em casa lotérica credenciada.
         </p>
-        <ul className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
+        <ul className="mt-3 flex flex-wrap gap-x-2 gap-y-2">
           {[
             ['/', 'Início'],
             ['/sobre', 'Sobre'],
@@ -21,7 +21,9 @@ export function Footer() {
             <li key={href}>
               <a
                 href={href}
-                className="inline-flex min-h-11 items-center text-sm text-text-muted no-underline hover:underline"
+                // Correção adm-design (M1, BAIXA): alvo >= 44×44 — padding
+                // horizontal garante a largura mínima de toque.
+                className="inline-flex min-h-11 min-w-11 items-center justify-center px-3 text-sm text-text-muted no-underline hover:underline"
               >
                 {label}
               </a>

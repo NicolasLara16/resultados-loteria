@@ -119,6 +119,8 @@ test.describe('capturas visuais do volante (claro/escuro × 360/1280)', () => {
         test(`estados do volante da ${mod.slug} — ${largura}px ${escuro ? 'escuro' : 'claro'}`, async ({
           page,
         }) => {
+          // Lotomania marca 50 dezenas várias vezes: folga além dos 30s padrão.
+          test.setTimeout(120_000);
           await page.setViewportSize({ width: largura, height: largura === 360 ? 640 : 800 });
           const sufixo = `${largura}-${escuro ? 'escuro' : 'claro'}`;
           await abrir(page, escuro, `/${mod.slug}/conferir`, mod.celulas);
@@ -133,14 +135,21 @@ test.describe('capturas visuais do volante (claro/escuro × 360/1280)', () => {
 
           // 3. Válido: jogo válido SEM prêmio (valor da aposta + aviso legal,
           //    mas sem cotas — o resultado reativo mostra "Não foi premiado").
-          await page.getByRole('button', { name: 'Limpar' }).click();
+          // MV2-03: Limpar no grupo "Ações do volante" (o sticky bar tem o seu).
+          await page
+            .getByRole('group', { name: 'Ações do volante' })
+            .getByRole('button', { name: 'Limpar' })
+            .click();
           await marcar(page, mod.valido);
           await expect(page.getByText('Jogo válido. Pronto para conferir.')).toBeVisible();
           await expect(page.getByText(/Não foi premiado neste concurso/)).toBeVisible();
           await capturar(page, `${mod.slug}-valido-${sufixo}.png`);
 
           // 4. Limite máximo
-          await page.getByRole('button', { name: 'Limpar' }).click();
+          await page
+            .getByRole('group', { name: 'Ações do volante' })
+            .getByRole('button', { name: 'Limpar' })
+            .click();
           await marcar(
             page,
             Array.from({ length: mod.limite }, (_, i) => i + 1),
@@ -150,7 +159,10 @@ test.describe('capturas visuais do volante (claro/escuro × 360/1280)', () => {
 
           // 5. Conferido PREMIADO (distinto do estado 3): cotas por faixa +
           //    dezenas acertadas destacadas + Estimativa total.
-          await page.getByRole('button', { name: 'Limpar' }).click();
+          await page
+            .getByRole('group', { name: 'Ações do volante' })
+            .getByRole('button', { name: 'Limpar' })
+            .click();
           await marcar(page, mod.concurso);
           await expect(
             page.getByRole('heading', { name: 'Resultado da conferência' }),

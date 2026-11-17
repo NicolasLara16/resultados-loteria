@@ -34,13 +34,13 @@ export default async function ConferirPage() {
   const status = mega ? await service.getStatus(mega.id) : undefined;
 
   return (
-    <Container className="py-8 sm:py-12">
+    <Container apertado className="py-4 sm:py-12">
       <h1 className="text-2xl font-bold sm:text-3xl">Conferir apostas</h1>
-      <p className="mt-2 max-w-prose text-text-muted">
+      <p className="mt-1 max-w-prose text-sm text-text-muted">
         Escolha a modalidade do seu volante. Tudo roda 100% no navegador: a aposta não é enviada,
         gravada ou rastreada, e some ao recarregar a página.
       </p>
-      <div className="mt-6">
+      <div className="mt-4 sm:mt-6">
         <GameSelector
           modalidades={VOLANTE_MODALIDADES}
           activeSlug={mega?.slug}
@@ -49,7 +49,7 @@ export default async function ConferirPage() {
       </div>
 
       {mega && (
-        <div className="mt-6">
+        <div className="mt-4 sm:mt-6">
           {/* docs/19 §1.3 item 1: no conferidor, abaixo da descrição e acima
               do volante — 100% SSR, sem script nem telemetria (D21). */}
           <UpdateStatus
@@ -66,7 +66,7 @@ export default async function ConferirPage() {
       )}
 
       {mega && estado && (
-        <section aria-label={`Volante da ${mega.name}`} className="mt-8">
+        <section aria-label={`Volante da ${mega.name}`} className="mt-4 sm:mt-8">
           {estado.state === 'unavailable' ? (
             <UnavailableNotice reason={estado.reason} />
           ) : estado.state === 'ok' || estado.state === 'stale' ? (

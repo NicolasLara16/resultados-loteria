@@ -103,7 +103,10 @@ test.describe('Lotofácil — conferidor (regras de 15 a 20 dezenas)', () => {
     await expect(page.getByText(/14 acertos: 15 cotas/)).toBeVisible();
     await expect(page.getByText(/14 acertos \(14 acertos\)/)).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Limpar' }).click();
+    await page
+      .getByRole('group', { name: 'Ações do volante' })
+      .getByRole('button', { name: 'Limpar' })
+      .click();
     await expect(page.getByText('Marque mais 15 dezenas para um jogo válido')).toBeVisible();
 
     // Aposta sem prêmio: 10 dezenas de fora + 5 sorteadas = 5 acertos (< 11).

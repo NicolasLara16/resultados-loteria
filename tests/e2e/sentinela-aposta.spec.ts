@@ -341,5 +341,36 @@ test.describe('MEDIO-2: sentinela de aposta nas rotas de conferência', () => {
       await auditarArmazenamento(page, `${cfg.rota} surpresinha`);
       auditarRastro(rastro, hosts, consoleSuspeito, formas);
     });
+
+    test(`entrada rápida em ${cfg.rota} (MV2-05c): aposta colada 100% em memória`, async ({
+      page,
+    }) => {
+      const rastro: Rastro[] = [];
+      const hosts = new Set<string>();
+      const consoleSuspeito: string[] = [];
+      monitorar(page, rastro, hosts, consoleSuspeito);
+
+      await page.goto('/');
+      await marcarDocumentoSuporte(page);
+      await entrarPelaHome(page, cfg);
+      await documentoEhNovo(page, `${cfg.rota} chegada`);
+
+      // Abre o <details> da Entrada Rápida e DIGITA a aposta sentinela real.
+      await page.getByText('Digitar ou colar dezenas').click();
+      const campo = page.getByLabel('Digitar ou colar dezenas');
+      await campo.fill(cfg.sentinela.map((n) => String(n).padStart(2, '0')).join(' '));
+      await page.getByRole('button', { name: 'Aplicar' }).click();
+      // A entrada virou seleção do volante (contador do painel) e a conferência
+      // reativa mostra o mesmo veredito determinístico da aposta sentinela.
+      await expect(page.locator('aside[aria-label="Seu jogo"] b').first()).toHaveText(
+        String(cfg.sentinela.length),
+      );
+      await expect(page.getByText(/Não foi premiado neste concurso/)).toBeVisible();
+
+      // NADA sai do navegador: URL/hash, storage, rede e console íntegros.
+      await auditarUrlEHash(page, `${cfg.rota} entrada-rapida`, formas);
+      await auditarArmazenamento(page, `${cfg.rota} entrada-rapida`);
+      auditarRastro(rastro, hosts, consoleSuspeito, formas);
+    });
   }
 });

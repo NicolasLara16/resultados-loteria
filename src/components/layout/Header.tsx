@@ -17,8 +17,10 @@ export function Header() {
   return (
     <header className="border-b border-border bg-surface">
       <nav aria-label="Navegação principal">
-        {/* MOBILE (< 768px): linha única com menu <details> nativo. */}
-        <div className="flex min-h-14 max-h-[60px] items-center justify-between gap-1 px-3 md:hidden">
+        {/* MOBILE (< 768px): linha única com menu <details> nativo.
+            `relative` na BARRA (largura total — correção adm-design M1): o
+            painel do menu aberto ocupa a largura inteira da tela. */}
+        <div className="relative flex min-h-14 max-h-[60px] items-center justify-between gap-1 px-3 md:hidden">
           {/* D21: barra compartilhada com (ferramentas) — <a href>, nunca Link. */}
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- D21: recarga completa */}
           <a
@@ -36,11 +38,12 @@ export function Header() {
             >
               Conferir
             </a>
-            <details className="relative">
+            <details>
               <summary className="inline-flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center whitespace-nowrap rounded-lg px-2 text-sm font-semibold text-text hover:bg-surface-muted [&::-webkit-details-marker]:hidden">
                 Loterias ▾
               </summary>
-              {/* Painel absoluto (não empurra o conteúdo; D21: <a href>). */}
+              {/* Painel absoluto — âncora é a BARRA (`relative` nela), largura
+                  inteira da tela (correção adm-design M1). */}
               <div className="absolute left-0 right-0 top-full z-30 rounded-b-xl border-b border-border bg-surface shadow-lg">
                 <ul className="py-1">
                   {modalidades.map((modulo) => (

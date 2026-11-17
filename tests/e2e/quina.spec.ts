@@ -88,7 +88,10 @@ test.describe('Quina — conferidor (regras de 5 a 15 dezenas)', () => {
     await expect(page.getByText(/Quadra \(4 acertos\): 5 cotas/)).toBeVisible();
     await expect(page.getByText(/Terno \(3 acertos\): sem prêmio nesta faixa/)).toBeVisible();
 
-    await page.getByRole('button', { name: 'Limpar' }).click();
+    await page
+      .getByRole('group', { name: 'Ações do volante' })
+      .getByRole('button', { name: 'Limpar' })
+      .click();
     await expect(page.getByText('Marque mais 5 dezenas para um jogo válido')).toBeVisible();
 
     // Sem acertos: mensagem amigável.

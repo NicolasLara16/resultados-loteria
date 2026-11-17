@@ -106,7 +106,11 @@ test.describe('Fase C — conferidor individual (concurso 3084 real)', () => {
     await expect(page.getByText('Estimativa total')).toBeVisible();
 
     // Limpar zera a aposta e o contador volta ao estado inicial.
-    await page.getByRole('button', { name: 'Limpar' }).click();
+    // MV2-03: o Limpar fica no grupo "Ações do volante" (o sticky bar tem o seu).
+    await page
+      .getByRole('group', { name: 'Ações do volante' })
+      .getByRole('button', { name: 'Limpar' })
+      .click();
     await expect(page.getByText('Marque mais 6 dezenas para um jogo válido')).toBeVisible();
 
     // Aposta sem acertos → mensagem amigável "Não foi premiado".
@@ -114,7 +118,10 @@ test.describe('Fase C — conferidor individual (concurso 3084 real)', () => {
     await expect(page.getByText(/Não foi premiado neste concurso/)).toBeVisible();
 
     // Limpeza final: a aposta some (nada persistido).
-    await page.getByRole('button', { name: 'Limpar' }).click();
+    await page
+      .getByRole('group', { name: 'Ações do volante' })
+      .getByRole('button', { name: 'Limpar' })
+      .click();
     await expect(page.getByText('Marque mais 6 dezenas para um jogo válido')).toBeVisible();
   });
 
@@ -130,7 +137,11 @@ test.describe('Fase C — conferidor individual (concurso 3084 real)', () => {
     const vigesimaPrimeira = page.getByRole('checkbox', { name: /^Dezena 21$/ });
     await expect(vigesimaPrimeira).toHaveAttribute('aria-disabled', 'true');
     await vigesimaPrimeira.click({ force: true });
-    await expect(page.getByText('Dezenas marcadas')).toBeVisible();
+    // Contador do painel (o summary "Ver N dezenas marcadas" do mobile também
+    // contém o texto — por isso o escopo no <small> do cartão de estatística).
+    await expect(
+      page.locator('aside[aria-label="Seu jogo"] small', { hasText: 'Dezenas marcadas' }),
+    ).toBeVisible();
     await expect(page.locator('aside[aria-label="Seu jogo"] b').first()).toHaveText('20');
   });
 

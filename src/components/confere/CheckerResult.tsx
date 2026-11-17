@@ -39,7 +39,15 @@ export function CheckerResult({
   return (
     <div aria-live="polite" aria-atomic="true">
       <Card>
-        <h3 className="text-lg font-semibold">Resultado da conferência</h3>
+        {/* UX-5 (MV2-07): alvo de foco programático — "Ver resultado"/"Conferir"
+            levam o foco aqui (scroll-margin compensa a barra sticky, MV2-03). */}
+        <h3
+          id="titulo-resultado-conferencia"
+          tabIndex={-1}
+          className="text-lg font-semibold focus:outline-2 focus:outline-offset-4 focus:outline-focus"
+        >
+          Resultado da conferência
+        </h3>
         <p className="mt-1 text-sm text-text-muted">
           Aposta de {formatInt(outcome.games)} jogo(s) simples equivalente(s) · acertos:{' '}
           {outcome.hits}.

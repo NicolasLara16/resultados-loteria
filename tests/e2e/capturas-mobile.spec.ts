@@ -108,6 +108,47 @@ test.describe('telas informativas mobile (home, hubs, concurso, histórico, esco
         await capturar(page, `mob-hub-${slug}-${sufixo}.png`, true);
         // Cabeçalho/nav SEM menu de gaveta (evidência: lista sempre aberta).
         await capturar(page, `mob-menu-fechado-${slug}-${sufixo}.png`);
+        // MV2-01 (correção adm-design M1): menu ABERTO com o painel ocupando
+        // a LARGURA INTEIRA da barra + alvos dos itens (min-h-11).
+        const summaryMenu = page.locator('nav[aria-label="Navegação principal"] details > summary');
+        if (await summaryMenu.isVisible()) {
+          await summaryMenu.click();
+          const painel = await page.evaluate(() => {
+            const div = document.querySelector(
+              'nav[aria-label="Navegação principal"] details > div',
+            );
+            if (!div) return null;
+            const r = div.getBoundingClientRect();
+            return { largura: Math.round(r.width), tela: document.documentElement.clientWidth };
+          });
+          const itens = await page.evaluate(() =>
+            [
+              ...document.querySelectorAll('nav[aria-label="Navegação principal"] details li a'),
+            ].map((a) => {
+              const r = a.getBoundingClientRect();
+              return {
+                rotulo: (a.textContent ?? '').trim(),
+                largura: Math.round(r.width),
+                altura: Math.round(r.height),
+              };
+            }),
+          );
+          // Correção M1 [ALTA]: o painel deve cobrir a largura ÚTIL inteira.
+          expect(
+            painel?.largura ?? 0,
+            'painel do menu aberto deve ter largura total da tela',
+          ).toBeGreaterThanOrEqual((painel?.tela ?? 360) - 4);
+          expect(
+            itens.every((i) => i.altura >= 44),
+            'itens do menu >= 44px de altura',
+          ).toBe(true);
+          writeFileSync(
+            join(SAIDA, `mob-menu-aberto-medidas-${sufixo}.json`),
+            JSON.stringify({ painel, itens }, null, 2),
+          );
+          await capturar(page, `mob-menu-aberto-${slug}-${sufixo}.png`);
+          await summaryMenu.click(); // fecha: não vaza nas capturas seguintes
+        }
       }
 
       const mega = dezenarios.megasena!;
@@ -165,7 +206,11 @@ test.describe('volante de cada modalidade nos 5 estados (mobile)', () => {
         await capturar(page, `mob-volante-${d.slug}-parcial-${sufixo}.png`, true);
 
         // 3. VÁLIDO (valor da aposta visível; conferência reativa sem prêmio)
-        await page.getByRole('button', { name: 'Limpar' }).click();
+        // MV2-03: Limpar no grupo "Ações do volante" (o sticky bar tem o seu).
+        await page
+          .getByRole('group', { name: 'Ações do volante' })
+          .getByRole('button', { name: 'Limpar' })
+          .click();
         await marcar(page, d.semPremio);
         await expect(page.getByText('Jogo válido. Pronto para conferir.')).toBeVisible();
         await capturar(page, `mob-volante-${d.slug}-valido-${sufixo}.png`, true);
@@ -176,7 +221,10 @@ test.describe('volante de cada modalidade nos 5 estados (mobile)', () => {
         await capturar(page, `mob-volante-${d.slug}-conferido-nao-premiado-${sufixo}.png`, true);
 
         // 5. CONFERIDO — PREMIADO (aposta com as sorteadas REAIS)
-        await page.getByRole('button', { name: 'Limpar' }).click();
+        await page
+          .getByRole('group', { name: 'Ações do volante' })
+          .getByRole('button', { name: 'Limpar' })
+          .click();
         await marcar(page, d.premiada);
         await expect(page.getByRole('heading', { name: 'Resultado da conferência' })).toBeVisible();
         await capturar(page, `mob-volante-${d.slug}-conferido-premiado-${sufixo}.png`, true);

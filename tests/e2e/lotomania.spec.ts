@@ -145,7 +145,10 @@ test.describe('Lotomania — conferidor (50 dezenas fixas, 00 no fim)', () => {
     await expect(page.locator('[role="checkbox"][aria-disabled="true"]')).toHaveCount(50);
     await expect(page.getByRole('button', { name: 'Surpresinha' })).toBeDisabled();
 
-    await page.getByRole('button', { name: 'Limpar' }).click();
+    await page
+      .getByRole('group', { name: 'Ações do volante' })
+      .getByRole('button', { name: 'Limpar' })
+      .click();
     await expect(page.getByText('Marque mais 50 dezenas para um jogo válido')).toBeVisible();
   });
 

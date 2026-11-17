@@ -56,6 +56,9 @@ export function ExtrasSelector({
       >
         {opcoes.map((id) => {
           const marcado = selectedIds.includes(id);
+          // UX-4 (MV2-07): limite por aria-disabled — NUNCA o atributo
+          // `disabled` (que expulsaria a célula da navegação por teclado).
+          const inativo = disabled || (!marcado && limite);
           return (
             <button
               key={id}
@@ -63,15 +66,20 @@ export function ExtrasSelector({
               role="checkbox"
               aria-checked={marcado}
               aria-label={`${extra.label} ${labels(id)}${marcado ? ', marcado' : ''}`}
-              disabled={disabled || (!marcado && limite)}
-              onClick={() => onToggle(id)}
+              aria-disabled={inativo || undefined}
+              onClick={() => {
+                if (inativo) return; // limite: clique ignorado (docs/11 §8.2)
+                onToggle(id);
+              }}
               className={[
                 'inline-flex min-h-11 items-center justify-center rounded-full border px-4 text-sm font-semibold tabular-nums',
+                // MV2-07: resposta tátil imediata (UX-7/UX-5).
+                'touch-manipulation select-none active:scale-95',
                 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
                 marcado
                   ? 'border-transparent bg-accent text-accent-ink shadow-sm'
                   : 'border-border bg-surface text-text hover:bg-surface-muted',
-                disabled || (!marcado && limite) ? 'cursor-not-allowed opacity-60' : '',
+                inativo ? 'cursor-not-allowed opacity-60' : '',
               ].join(' ')}
             >
               {extra.kind === 'mes'

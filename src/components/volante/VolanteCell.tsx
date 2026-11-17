@@ -54,6 +54,9 @@ export function VolanteCell({
         // docs/15 §8.2: 10 colunas em 360px — circular >= 25px sem overflow;
         // a altura maior (36px) fica só no desktop (sm:).
         'min-h-6 text-xs font-bold tabular-nums transition-transform sm:min-h-9 sm:text-[0.85rem]',
+        // MV2-07 (docs/19 §6.4): resposta tátil imediata — zero delay de
+        // double-tap zoom e sem seleção de texto acidental no toque.
+        'touch-manipulation select-none active:scale-95',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
         hit
           ? 'scale-105 border-success bg-success font-black text-on-success ring-2 ring-success ring-offset-1 ring-offset-paper'
