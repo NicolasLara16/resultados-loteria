@@ -10,6 +10,7 @@
  */
 
 import type { Draw, LotteryId } from '../lotteries/core/types';
+import type { IngestStatus } from './ingest/status';
 
 /**
  * Motivos de indisponibilidade (docs/09 §2.2). Nenhum estado carrega dado
@@ -126,4 +127,11 @@ export interface DrawService {
   recentContests(lottery: LotteryId, limit: number): Promise<number[]>;
   /** Para `sitemap.ts`: todos os concursos existentes ([] se indisponível). */
   allContests(lottery: LotteryId): Promise<{ contest: number; drawDate: string }[]>;
+  /**
+   * Status da última ingestão (docs/17 §2.4, D55): lê e valida
+   * `DATA_DIR/<lottery>/status.json` por Zod. `undefined` quando ausente ou
+   * inválido — nunca lança e nunca inventa (tolerante; um status ruim não
+   * derruba a UI).
+   */
+  getStatus(lottery: LotteryId): Promise<IngestStatus | undefined>;
 }

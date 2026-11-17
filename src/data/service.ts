@@ -9,6 +9,8 @@ import 'server-only';
 
 import type { Draw, LotteryId } from '../lotteries/core/types';
 import { createDrawRepository, statSnapshotMeta } from './repository/read';
+import { readStatus } from './ingest/status';
+import type { IngestStatus } from './ingest/status';
 import type { DataState, DrawPage, DrawRepository, DrawService, SnapshotInfo } from './types';
 
 const PAGE_SIZE = 20 as const;
@@ -405,6 +407,15 @@ export function createDrawService(
         return [];
       }
       return loaded.draws.map((draw) => ({ contest: draw.contest, drawDate: draw.drawDate }));
+    },
+
+    async getStatus(lottery): Promise<IngestStatus | undefined> {
+      // Leitura tolerante (docs/17 §2.4): sem dataDir (fixture) ou arquivo
+      // ausente/corrompido → `undefined`. Nunca lança.
+      if (dataDir === null) {
+        return undefined;
+      }
+      return readStatus(dataDir, lottery);
     },
   };
 }
