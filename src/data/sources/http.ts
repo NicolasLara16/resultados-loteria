@@ -205,13 +205,32 @@ export function isForbiddenAddress(ip: string): boolean {
   return v6BlockList.check(candidate, 'ipv6');
 }
 
-/** Lookup padrão: resolve e recusa endereços proibidos (anti-TOCTOU). */
-function safeLookup(): typeof dnsLookup {
+/**
+ * Lookup padrão: resolve e recusa endereços proibidos (anti-TOCTOU).
+ *
+ * Contrato de retorno conforme o pedido do Node (MEDIO-1, correção 17/11/2026):
+ * o cliente `http(s).request` chama o lookup custom com `options.all = true`
+ * (autoSelectFamily/Happy Eyeballs, ligado por padrão no Node 20+) e EXIGE a
+ * resposta em forma de ARRAY `callback(null, LookupAddress[])`; com `all`
+ * ausente/false, a forma de endereço único `callback(null, address, family)`.
+ * Responder na forma errada faz o `net/tls` receber IP `undefined` e abortar
+ * ANTES de abrir conexão (ERR_INVALID_IP_ADDRESS) — por isso a ingestão real
+ * nunca conectou (os testes só passavam porque 127.0.0.1 é literal de IP e
+ * pula o DNS). A validação fail-closed é a MESMA nas duas formas: TODOS os
+ * endereços resolvidos são inspecionados; um único endereço proibido rejeita
+ * a resolução inteira (nada é filtrado silenciosamente).
+ */
+export function safeLookup(): typeof dnsLookup {
   const handler = (
     host: string,
     options: Parameters<typeof dnsLookup>[1],
-    callback: (err: Error | null, address?: string | LookupAddress, family?: number) => void,
+    callback: (
+      err: Error | null,
+      address?: string | LookupAddress | LookupAddress[],
+      family?: number,
+    ) => void,
   ): void => {
+    const wantAll = (options as { all?: boolean } | null | undefined)?.all === true;
     dnsLookup(host, { ...options, all: true }, (err, addresses) => {
       if (err) {
         callback(err);
@@ -232,6 +251,13 @@ function safeLookup(): typeof dnsLookup {
           );
           return;
         }
+      }
+      if (wantAll) {
+        callback(
+          null,
+          list.map((e) => ({ address: e.address, family: e.family })),
+        );
+        return;
       }
       const first = list[0];
       if (!first) {
@@ -264,10 +290,12 @@ export function fetchSourceJson(url: string, options: FetchOptions = {}): Promis
     }
     if (
       options.allowLocalHttp === true &&
-      parsed.hostname === '127.0.0.1' &&
+      (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') &&
       parsed.protocol === 'http:'
     ) {
       // Caminho de teste local (http + porta efêmera); hostname continua na allowlist injetada.
+      // `localhost` (nome, não literal de IP) permite o teste integrado do
+      // caminho do lookup custom com `all: true` (autoSelectFamily).
     } else {
       if (parsed.protocol !== 'https:') {
         reject(new FetchError('bad-url', `só HTTPS é permitido: ${url}`));
@@ -289,7 +317,7 @@ export function fetchSourceJson(url: string, options: FetchOptions = {}): Promis
 
     const isLocalTestHttp =
       options.allowLocalHttp === true &&
-      parsed.hostname === '127.0.0.1' &&
+      (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') &&
       parsed.protocol === 'http:';
     const doRequest = isLocalTestHttp ? httpRequest : httpsRequest;
     const req = doRequest(

@@ -155,4 +155,24 @@ async function main(argv: readonly string[]): Promise<number> {
   }
 }
 
-process.exitCode = await main(process.argv.slice(2));
+// Entrypoint compatível com CommonJS (docs/09 §4): `tsc -p tsconfig.cli.json`
+// emite CJS, onde top-level await não existe (TS1309). O `process.exitCode`
+// preserva os códigos de saída do contrato (docs/09 §4.5) sem `process.exit`
+// imediato (deixa o stdout/stderr fluir). O `main` já captura os erros internos;
+// o `.catch` cobre apenas falha ANTES do try (ex.: parseArgs) com o mesmo
+// formato de evento e o código 3 (payload rejeitado/inesperado).
+main(process.argv.slice(2))
+  .then((code) => {
+    process.exitCode = code;
+  })
+  .catch((err: unknown) => {
+    process.stderr.write(
+      `${JSON.stringify({
+        ts: new Date().toISOString(),
+        level: 'error',
+        event: 'ingest.unexpected',
+        message: String(err).slice(0, 300),
+      })}\n`,
+    );
+    process.exitCode = EXIT_PAYLOAD_REJECTED;
+  });

@@ -20,7 +20,11 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
 # CLI de ingestão (docs/09 §4.1, D26): scripts/ingest.ts → dist/cli (CommonJS).
-RUN npm run build:cli
+# Guarda (docs/17 C1/C2): o JS COMPILADO precisa carregar. Sem argumentos a CLI
+# responde "uso inválido" (exit 64); qualquer outro código (ex.: SyntaxError de
+# top-level await em CJS) aborta o build da imagem.
+RUN npm run build:cli \
+ && { node dist/cli/scripts/ingest.js >/dev/null 2>&1; test $? -eq 64; }
 
 # ---------- runner: mínimo, não-root ----------
 FROM ${NODE_IMAGE} AS runner
@@ -41,8 +45,10 @@ RUN mkdir -p /app/data /app/.next/cache \
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
-# CLI de ingestão (D22/D26): executada pela tarefa agendada dentro deste container
-# como `node dist/cli/scripts/ingest.js <comando> --lottery=megasena`. O zod vai
+# CLI de ingestão (D22/D26/D52): a MESMA imagem roda o 2º serviço `ingest-worker`
+# (command override `node dist/cli/scripts/ingest.js daemon`, mesmo volume
+# DATA_DIR, sem porta) ou, na alternativa, `... tick --all` via Scheduled Task
+# (docs/17 §2.1). Sem endpoint HTTP de ingestão/revalidação. O zod vai
 # explícito porque o standalone só traça o que o servidor Next importa.
 COPY --from=build --chown=node:node /app/dist/cli ./dist/cli
 COPY --from=build --chown=node:node /app/node_modules/zod ./node_modules/zod
