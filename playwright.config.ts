@@ -1,6 +1,11 @@
 import { defineConfig, devices } from '@playwright/test';
 import { join } from 'node:path';
 
+// D62 (docs/18 §1.1): o servidor de produção recusa subir sem SITE_URL; nos
+// testes locais vale a origem de loopback. Definida aqui (processo do runner)
+// para que webServer e servidores auxiliares (capturas) a herdem.
+process.env.SITE_URL ??= 'http://127.0.0.1:3000';
+
 /**
  * E2E (spike de isolamento D21, teste sentinela A2, a11y, Fases B/C). Roda
  * contra o build de produção (`next start`), nunca contra dados fictícios.
@@ -45,6 +50,7 @@ export default defineConfig({
     timeout: 120_000,
     env: {
       HOSTNAME: '127.0.0.1',
+      SITE_URL: process.env.SITE_URL,
       // Caminho ABSOLUTO: o standalone não troca de cwd, mas evita qualquer
       // ambiguidade de resolução relativa entre build e runtime (B1).
       DATA_DIR: join(process.cwd(), '.data-e2e'),

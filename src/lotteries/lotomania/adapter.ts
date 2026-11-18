@@ -72,9 +72,31 @@ export function assertLotomaniaConsistency(draw: DrawResult, nowIso: string): vo
       if (prize.tier === TIER_ZERADO) {
         continue; // o "0 acertos" pode não ter ganhadores em concurso completo (2997)
       }
-      if (prize.tier >= 2 && (prize.winners <= 0 || prize.prizeCents <= 0)) {
+      if (prize.winners > 0 && prize.prizeCents <= 0) {
         throw new ConsistencyError(
-          `faixa ${prize.tier} completa com ganhadores/prêmio zerados em ${draw.contest}`,
+          `faixa ${prize.tier} completa com ganhadores mas prêmio zerado em ${draw.contest}`,
+        );
+      }
+      if (prize.winners === 0 && prize.prizeCents === 0) {
+        // EVIDÊNCIA (fixture OFICIAL 2990, 21/10/2026 — capturada em
+        // 2026-11-18): um PREFIXO CONTÍGUO de faixas zeradas a partir do topo
+        // é legítimo — o payload oficial trouxe a faixa 2 (19 acertos) com
+        // 0 ganhadores/0 prêmio, faixa 1 acumulada (0/0) e as faixas 3–6
+        // pagando. Só é incoerente quando alguma faixa ACIMA (tier menor)
+        // teve ganhadores — o valor da faixa vazia deveria ter descido.
+        const acimaComGanhadores = draw.prizes.some(
+          (p) => p.tier < prize.tier && p.tier !== TIER_ZERADO && p.winners > 0,
+        );
+        if (acimaComGanhadores) {
+          throw new ConsistencyError(
+            `faixa ${prize.tier} zerada abaixo de faixa com ganhadores em ${draw.contest}`,
+          );
+        }
+        continue;
+      }
+      if (prize.winners === 0 && prize.prizeCents > 0) {
+        throw new ConsistencyError(
+          `faixa ${prize.tier} completa com prêmio declarado mas sem ganhadores em ${draw.contest}`,
         );
       }
     }

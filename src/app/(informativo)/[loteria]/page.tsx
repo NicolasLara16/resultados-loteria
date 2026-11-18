@@ -7,16 +7,20 @@ import { Card } from '@/components/ui/Card';
 import { Container } from '@/components/layout/Container';
 import { DrawNumbers } from '@/components/lottery/DrawNumbers';
 import { FallbackWarning } from '@/components/lottery/FallbackWarning';
-import { JsonLd } from '@/components/lottery/JsonLd';
 import { PrizeTable } from '@/components/lottery/PrizeTable';
 import { StaleBanner } from '@/components/lottery/StaleBanner';
 import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
 import { UpdateStatus, resolverIndicador } from '@/components/lottery/UpdateStatus';
 import { formatBRLFromCents, formatDateBR } from '@/components/lottery/format';
+import { toNextMetadata } from '@/components/lottery/metadata-next';
 import { getLottery, type LotteryModule } from '@/lotteries/core/registry';
 import { getDrawService } from '@/lib/ui/draw-service';
 import type { DataState } from '@/data/types';
 import type { Draw } from '@/lotteries/core/types';
+import { JsonLd } from '@/lib/seo/json-ld';
+import { collectionPageJsonLd } from '@/lib/seo/jsonld';
+import { hubMetadata, unavailableMetadata } from '@/lib/seo/metadata';
+import { getSiteUrl, SITE_NAME } from '@/lib/seo/site';
 
 export const revalidate = 60; // docs/17 §2.5 (era 120, D24)
 
@@ -30,16 +34,12 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (!lottery) return { title: 'Página não encontrada' };
 
   const estado = await getDrawService().getLatest(lottery.id);
-  if (estado.state === 'unavailable') {
-    // docs/10 §4: 200 com noindex (nunca 404 — evita desindexação).
-    return { title: `${lottery.name}`, robots: { index: false, follow: true } };
+  // Etapa D (docs/18 §1.2): builders puros — unavailable/not-found mantêm
+  // 200 noindex (D28); ok/stale indexam com o último concurso REAL (S1–S3).
+  if (estado.state === 'unavailable' || estado.state === 'not-found') {
+    return toNextMetadata(unavailableMetadata(lottery, `/${lottery.slug}`));
   }
-  const suffix = estado.state === 'stale' ? ' (atualização pendente — dado datado)' : '';
-  return {
-    title: `${lottery.name}${suffix}`,
-    description: lottery.seo.description,
-    alternates: { canonical: `/${lottery.slug}` },
-  };
+  return toNextMetadata(hubMetadata(lottery, estado.data));
 }
 
 export function generateStaticParams() {
@@ -70,16 +70,23 @@ export default async function LoteriaPage({ params }: PageProps) {
     ? estado.snapshot.checkedAt || estado.data.source.fetchedAt
     : null;
 
+  // Etapa D (D63): CollectionPage com o CONTEÚDO real do builder; só com
+  // SITE_URL (o JSON-LD exige URL absoluta). E2E/dev não emite nada.
+  const base = getSiteUrl();
+  const seo = comDado ? hubMetadata(lottery, estado.data) : null;
+
   return (
     <Container className="py-8 sm:py-12">
-      <JsonLd
-        data={{
-          '@context': 'https://schema.org',
-          '@type': 'CollectionPage',
-          name: `Resultados ${lottery.name}`,
-          inLanguage: 'pt-BR',
-        }}
-      />
+      {base !== '' && seo !== null && (
+        <JsonLd
+          node={collectionPageJsonLd({
+            name: `Resultados ${lottery.name}`,
+            url: seo.canonical,
+            description: seo.description,
+            site: { name: SITE_NAME, url: base },
+          })}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold sm:text-3xl">{lottery.name}</h1>
         {estado.state === 'ok' && estado.data.status === 'parcial' && (

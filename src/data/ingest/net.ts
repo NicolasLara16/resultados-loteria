@@ -100,6 +100,12 @@ export interface FetchGuard {
    * `Retry-After` não é legível; preenchido pelo `guardFetch`.
    */
   retryAfterAt?: string;
+  /**
+   * D69: hostname do PRIMEIRO sinal de anti-bot (403/captcha/ShieldSquare)
+   * desta execução; `undefined` enquanto não houver. `fetchContest` para a
+   * execução inteira ao vê-lo.
+   */
+  antiBotHit?: string;
 }
 
 export interface FetchGuardOptions {
@@ -140,6 +146,11 @@ function noteRetryAfter(guard: FetchGuard, now: Date): void {
  * Embrulha `base` com o guarda: pula host indisponível (circuito), espera a
  * fila global, registra o resultado no circuito (log `ingest.circuit`) e
  * propaga o erro. Este é o ÚNICO caminho por onde a CLI alcança a rede.
+ *
+ * D69 (parada global em anti-bot): no PRIMEIRO sinal de anti-bot
+ * (403/captcha/ShieldSquare em qualquer fonte), `guard.antiBotHit` guarda o
+ * host — `fetchContest` (run.ts) PARA a execução inteira ao vê-lo (regra 7:
+ * nunca se contorna, nunca se tenta outra fonte na mesma execução).
  */
 export function guardFetch(guard: FetchGuard, base: FetchFnLike): FetchFnLike {
   return async (url: string): Promise<FetchResult> => {
@@ -156,6 +167,9 @@ export function guardFetch(guard: FetchGuard, base: FetchFnLike): FetchFnLike {
         noteRetryAfter(guard, guard.now());
       }
       guard.circuit = recordHostOutcome(guard.circuit, host, outcome, guard.now());
+      if (outcome === 'blocked' && guard.antiBotHit === undefined) {
+        guard.antiBotHit = host; // PRIMEIRO sinal de anti-bot (D69)
+      }
       if (outcome !== 'ok' || (guard.circuit[host]?.state ?? 'closed') !== 'closed') {
         guard.log('ingest.circuit', {
           lottery: guard.lottery,

@@ -35,7 +35,7 @@
 import type { Draw, LotteryId } from '../../lotteries/core/types';
 import { ALLOWED_HOSTNAMES } from '../sources/hosts';
 import { LockBusyError, readExisting, SnapshotCorruptError, withLock } from '../repository/store';
-import { hostStateAt, planNext, type CircuitMap } from './schedule';
+import { hostStateAt, planNext, CIRCUIT_BLOCKED_MS, type CircuitMap } from './schedule';
 import { createFetchGuard, guardFetch, GlobalRateLimiter, type FetchGuard } from './net';
 import {
   defaultStatus,
@@ -104,10 +104,12 @@ export interface TickSummary {
   lock: number;
   /** Modalidades vencidas (dueAt no futuro): nada a fazer agora. */
   notDue: number;
+  /** D69: o tick INTEIRO parou no primeiro sinal de anti-bot. */
+  antiBot: boolean;
   durationMs: number;
 }
 
-type AttemptOutcome = 'ok' | 'failed' | 'lock' | 'not-due';
+type AttemptOutcome = 'ok' | 'failed' | 'lock' | 'not-due' | 'anti-bot';
 
 const defaultSleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -302,6 +304,15 @@ async function attemptModality(ctx: AttemptContext, lottery: LotteryId): Promise
     errorClass = 'blocked'; // nada restou na cadeia: anti-bot/indisponibilidade total
   }
 
+  // D69 (parada global em anti-bot): com sinal de 403/captcha na tentativa,
+  // a modalidade fica `blocked` e SÓ RETOMA após as 6 h do circuito — mesmo
+  // que reste host aberto na cadeia (a política para a EXECUÇÃO inteira).
+  let antiBot = false;
+  if (refs.guard.antiBotHit !== undefined) {
+    antiBot = true;
+    errorClass = 'blocked';
+  }
+
   if (errorClass === 'lock') {
     // Lock ocupado: PULA sem regravar o status — quem detém o lock publica
     // o seu (docs/17 §3.1 A5; D23: um escritor por modalidade).
@@ -327,7 +338,13 @@ async function attemptModality(ctx: AttemptContext, lottery: LotteryId): Promise
     hadNovelty,
     afterContest: after?.lastContest ?? before.lastContest,
     ranRefresh: plan.phase === 'partial',
-    retryAfterAt: refs.guard.retryAfterAt,
+    // D69: a modalidade afetada SÓ retoma após as 6 h do circuito (o
+    // `retryAfterAt` empurra o `nextAttemptAt` no planejador), mesmo com
+    // host aberto na cadeia.
+    retryAfterAt:
+      refs.guard.antiBotHit !== undefined
+        ? new Date(attemptEnd.getTime() + CIRCUIT_BLOCKED_MS).toISOString()
+        : refs.guard.retryAfterAt,
   });
   log('ingest.attempt', {
     lottery,
@@ -337,7 +354,11 @@ async function attemptModality(ctx: AttemptContext, lottery: LotteryId): Promise
     errorClass,
     newContest: hadNovelty ? status.lastContest : undefined,
     nextAttemptAt: status.nextAttemptAt,
+    antiBot: antiBot || undefined,
   });
+  if (antiBot) {
+    return 'anti-bot'; // o tick INTEIRO para (D69)
+  }
   return exitCode === EXIT_OK ? 'ok' : 'failed';
 }
 
@@ -485,6 +506,7 @@ export async function tickOnce(options: TickOptions): Promise<TickSummary> {
   let failed = 0;
   let lock = 0;
   let notDue = 0;
+  let antiBot = false;
   for (const lottery of options.lotteries) {
     try {
       const outcome = await attemptModality(ctx, lottery);
@@ -494,6 +516,18 @@ export async function tickOnce(options: TickOptions): Promise<TickSummary> {
         failed += 1;
       } else if (outcome === 'lock') {
         lock += 1;
+      } else if (outcome === 'anti-bot') {
+        // D69: PRIMEIRO sinal de anti-bot em QUALQUER modalidade para o
+        // TICK INTEIRO — nenhuma outra modalidade é tentada nesta passada;
+        // os hosts afetados ficam `blocked` por 6 h no status.
+        failed += 1;
+        antiBot = true;
+        log('ingest.anti_bot_stop', {
+          lottery,
+          phase: 'tick',
+          note: 'tick inteiro parado; retomada após as 6 h do circuito (regra 7)',
+        });
+        break;
       } else {
         notDue += 1;
       }
@@ -516,6 +550,7 @@ export async function tickOnce(options: TickOptions): Promise<TickSummary> {
     failed,
     lock,
     notDue,
+    antiBot,
     durationMs: now().getTime() - startMs,
   };
   log('ingest.summary', {
@@ -524,6 +559,7 @@ export async function tickOnce(options: TickOptions): Promise<TickSummary> {
     failed: summary.failed,
     lock: summary.lock,
     notDue: summary.notDue,
+    antiBot: summary.antiBot,
     durationMs: summary.durationMs,
     lotteryCount: summary.lotteries.length,
   });
@@ -631,6 +667,11 @@ export async function runDaemon(options: TickOptions, hooks: DaemonHooks = {}): 
  */
 export async function runTick(options: TickOptions): Promise<number> {
   const summary = await tickOnce(options);
+  if (summary.antiBot) {
+    // D69: tick parado por anti-bot → sempre 2 (mesmo que outra modalidade
+    // tenha tido sucesso antes do sinal).
+    return EXIT_ALL_SOURCES_FAILED;
+  }
   if (summary.attempted === 0 || summary.ok > 0) {
     return EXIT_OK;
   }

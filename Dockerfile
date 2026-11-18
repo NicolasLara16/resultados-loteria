@@ -15,7 +15,12 @@ RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-audit
 # ---------- build ----------
 FROM ${NODE_IMAGE} AS build
 WORKDIR /app
-ENV NEXT_TELEMETRY_DISABLED=1
+# D62 (docs/18 §1.1): URL pública canônica OBRIGATÓRIA e https — canonical,
+# sitemap, robots e OG das páginas estáticas são gerados no build com ela.
+ARG SITE_URL
+RUN case "$SITE_URL" in https://*) ;; *) echo "SITE_URL (build-arg) obrigatória e https://" >&2; exit 1;; esac
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    SITE_URL=${SITE_URL}
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
@@ -29,7 +34,10 @@ RUN npm run build:cli \
 # ---------- runner: mínimo, não-root ----------
 FROM ${NODE_IMAGE} AS runner
 WORKDIR /app
-ENV NODE_ENV=production \
+# D62: a mesma origem do build (o servidor recusa subir sem ela; instrumentation.ts).
+ARG SITE_URL
+ENV SITE_URL=${SITE_URL} \
+    NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000 \
     HOSTNAME=0.0.0.0 \

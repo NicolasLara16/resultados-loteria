@@ -287,11 +287,37 @@ describe('rejeições (falha fechada)', () => {
       prizes: draw.prizes.filter((p) => p.tier !== 6),
     };
     expect(() => assertLotomaniaConsistency(semQuinze, f2997.meta.fetchedAt)).not.toThrow();
+    // EVIDÊNCIA 2990 (payload oficial, 21/10/2026): PREFIXO CONTÍGUO de faixas
+    // zeradas a partir do topo é legítimo — 2997 tem a faixa 1 zerada
+    // (acumulada), então zerar a faixa 2 também é coerente (o falso positivo
+    // que rejeitou o backfill da Lotomania em 2990):
     expect(() =>
       assertLotomaniaConsistency(
         {
           ...draw,
           prizes: draw.prizes.map((p) => (p.tier === 2 ? { ...p, winners: 0, prizeCents: 0 } : p)),
+        },
+        f2997.meta.fetchedAt,
+      ),
+    ).not.toThrow();
+    // Incoerência REAL: faixa zerada ABAIXO de faixa com ganhadores (o valor
+    // deveria ter descido) — 2997 tem as faixas 3–6 pagando, então zerar a
+    // faixa 3 continua rejeitado:
+    expect(() =>
+      assertLotomaniaConsistency(
+        {
+          ...draw,
+          prizes: draw.prizes.map((p) => (p.tier === 3 ? { ...p, winners: 0, prizeCents: 0 } : p)),
+        },
+        f2997.meta.fetchedAt,
+      ),
+    ).toThrow(ConsistencyError);
+    // Incoerência REAL: ganhadores > 0 com prêmio zerado:
+    expect(() =>
+      assertLotomaniaConsistency(
+        {
+          ...draw,
+          prizes: draw.prizes.map((p) => (p.tier === 3 ? { ...p, prizeCents: 0 } : p)),
         },
         f2997.meta.fetchedAt,
       ),
@@ -322,6 +348,61 @@ describe('rejeições (falha fechada)', () => {
     expect(() =>
       adaptCaixaLotomania({ ...raw, acumulado: false }, caixaSource(f.meta.url, f.meta.fetchedAt)),
     ).toThrow(ConsistencyError);
+  });
+});
+
+/**
+ * EVIDÊNCIA 2990 (F9 — fixture oficial capturada da CAIXA em 2026-11-18,
+ * concurso de 21/10/2026): rateio com PREFIXO CONTÍGUO de faixas zeradas
+ * (faixa 1 acumulada 0/0 + faixa 2 com 0 ganhadores/0 prêmio) e faixas 3–6
+ * pagando — o payload oficial que o backfill rejeitava é COERENTE.
+ */
+describe('concurso 2990 (F9): faixa 2 zerada abaixo da faixa 1 acumulada é legítimo', () => {
+  const f2990 = loadFixture('2990.caixa.json');
+  const draw = adaptCaixaLotomania(
+    f2990.raw,
+    caixaSource(f2990.meta.url, f2990.meta.fetchedAt, f2990.meta.sha256),
+  );
+
+  it('2990 adapta: completo, 20 dezenas, acumulado=true, 7 faixas do payload', () => {
+    expect(draw.contest).toBe(2990);
+    expect(draw.status).toBe('completo');
+    expect(draw.numbers).toHaveLength(20);
+    expect(draw.accumulated).toBe(true);
+    expect(draw.prizes).toHaveLength(7);
+  });
+
+  it('2990: faixa 2 (19 acertos) com 0 ganhadores/0 prêmio; faixa 3 paga R$ 33,2285', () => {
+    const faixa2 = draw.prizes.find((p) => p.tier === 2);
+    const faixa3 = draw.prizes.find((p) => p.tier === 3);
+    expect(faixa2?.winners).toBe(0);
+    expect(faixa2?.prizeCents).toBe(0);
+    expect(faixa2?.description).toContain('19');
+    expect(faixa3?.winners).toBe(29);
+    expect(faixa3?.prizeCents).toBe(33_2285); // 3322.85 × 100
+  });
+
+  it('2990 passa na assertConsistency (o falso positivo do backfill não volta)', () => {
+    expect(() => assertLotomaniaConsistency(draw, f2990.meta.fetchedAt)).not.toThrow();
+  });
+
+  it('incoerências reais seguem rejeitadas (com a base do 2990)', () => {
+    // faixa 4 zerada com a faixa 3 PAGANDO acima — não-descida de valor:
+    const midZerado = {
+      ...draw,
+      prizes: draw.prizes.map((p) => (p.tier === 4 ? { ...p, winners: 0, prizeCents: 0 } : p)),
+    };
+    expect(() => assertLotomaniaConsistency(midZerado, f2990.meta.fetchedAt)).toThrow(
+      ConsistencyError,
+    );
+    // ganhadores com prêmio zerado:
+    const ganhadoresSemPremio = {
+      ...draw,
+      prizes: draw.prizes.map((p) => (p.tier === 4 ? { ...p, prizeCents: 0 } : p)),
+    };
+    expect(() => assertLotomaniaConsistency(ganhadoresSemPremio, f2990.meta.fetchedAt)).toThrow(
+      ConsistencyError,
+    );
   });
 });
 

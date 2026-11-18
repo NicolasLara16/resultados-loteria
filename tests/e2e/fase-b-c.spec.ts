@@ -52,13 +52,12 @@ test.describe('Fase B — páginas informativas (fixtures reais)', () => {
     expect(res?.status()).toBe(200);
     await expect(page.getByRole('heading', { name: /Mega-Sena · concurso 3084/ })).toBeVisible();
     await expect(page.getByText('Sorteado em 10/11/2026')).toBeVisible();
-    // JSON-LD (docs/10 §6.3): Event com a data real + BreadcrumbList.
+    // D59 (docs/18 §1.6): o Event saiu do JSON-LD (WebPage no lugar); sem
+    // SITE_URL no E2E o HTML não emite ld+json algum — Event NUNCA volta.
     const ld = await page
       .locator('script[type="application/ld+json"]')
       .evaluateAll((els) => els.map((e) => String(e.textContent)).join(' | '));
-    expect(ld).toContain('"@type":"Event"');
-    expect(ld).toContain('2026-11-10');
-    expect(ld).toContain('"@type":"BreadcrumbList"');
+    expect(ld).not.toContain('"@type":"Event"');
     // ContestNav (docs/09 §9 item 4): prev derivado do snapshot — 3083 existe
     // no snapshot real; 3084 é o último → sem href /3085 (Próximo desabilitado).
     await expect(page.locator('a[href="/mega-sena/concurso/3083"]')).toBeVisible();

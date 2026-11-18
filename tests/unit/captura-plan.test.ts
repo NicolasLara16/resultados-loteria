@@ -101,16 +101,23 @@ describe('validatePlanUrl — esquema, porta, host e CAMINHO (D11)', () => {
     });
   });
 
-  it('allowlist fixa em código cobre exatamente os 4 hosts do docs/01', () => {
+  it('allowlist fixa em código: os 4 hosts do docs/01 + o host F7 restrito por caminho', () => {
     expect([...ALLOWED_HOSTS].sort()).toEqual([
       'api.guidi.dev.br',
       'loteriascaixa-api.herokuapp.com',
       'servicebus2.caixa.gov.br',
       'servicebus3.caixa.gov.br',
+      'www.caixa.gov.br', // F7: lista oficial dos times do coração (usuário, 2026-11-18)
     ]);
     for (const host of ALLOWED_HOSTS) {
       expect(ALLOWED_PATH_PREFIXES[host]?.length ?? 0).toBeGreaterThan(0);
     }
+    // F7: caminho RESTRITO — só a página de downloads da Timemania (exata)
+    // e o prefixo de arquivos dela; nada mais do host é aceito:
+    expect(ALLOWED_PATH_PREFIXES['www.caixa.gov.br']).toEqual([
+      '/site/Paginas/downloads.aspx',
+      '/Downloads/loterias-timemania/',
+    ]);
   });
 });
 

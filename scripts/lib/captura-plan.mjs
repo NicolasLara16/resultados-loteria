@@ -24,18 +24,24 @@ export const ALLOWED_HOSTS = Object.freeze(
     'servicebus3.caixa.gov.br',
     'api.guidi.dev.br',
     'loteriascaixa-api.herokuapp.com',
+    // F7 (lista oficial dos 80 times do coração da Timemania; autorização do
+    // usuário em 2026-11-18): host RESTRITO POR CAMINHO abaixo.
+    'www.caixa.gov.br',
   ]),
 );
 
 /**
  * Prefixos de CAMINHO permitidos por host (D11: caminhos fixos em código).
  * O hostname sozinho não basta: `https://<host>/<caminho-livre>` é recusado.
+ * www.caixa.gov.br: SÓ a página de downloads da Timemania (exata) e os
+ * arquivos sob `/Downloads/loterias-timemania/` (F7).
  */
 export const ALLOWED_PATH_PREFIXES = Object.freeze({
   'servicebus2.caixa.gov.br': ['/portaldeloterias/api/'],
   'servicebus3.caixa.gov.br': ['/portaldeloterias/api/'],
   'api.guidi.dev.br': ['/loteria/'],
   'loteriascaixa-api.herokuapp.com': ['/api/'],
+  'www.caixa.gov.br': ['/site/Paginas/downloads.aspx', '/Downloads/loterias-timemania/'],
 });
 
 /** Limite padrão por GET (JSON de concurso): 1 MB (docs/00 D11). */

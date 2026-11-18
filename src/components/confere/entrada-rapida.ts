@@ -25,18 +25,49 @@ function paresDeDigitos(digitos: string): number[] {
  * Analisa a entrada e devolve dezenas únicas e ordenadas, ou um erro em
  * linguagem de leigo (pronto para aria-live). NÃO valida quantidade mínima
  * — a aposta parcial é permitida (o painel mostra o que falta).
+ *
+ * TETO ANTECIPADO (auditor-seg, BAIXO/robustez docs/13): antes de QUALQUER
+ * processamento (trim/split/join/map), recusa entradas acima de
+ * {@link ENTRADA_MAX_CARACTERES} caracteres e, logo após o split (que é
+ * limitado pelo teto de caracteres), mais de {@link ENTRADA_MAX_TOKENS}
+ * grupos de dígitos — colar texto gigante não pode travar o navegador local.
+ * No erro, a seleção já marcada NÃO é tocada (quem chama só mostra o aviso).
  */
+export const ENTRADA_MAX_CARACTERES = 2000;
+export const ENTRADA_MAX_TOKENS = 300;
+
 export function parseEntradaRapida(
   texto: string,
   universe: { min: number; max: number },
   maxDezenas: number,
 ): EntradaRapidaResultado {
+  // 1) Teto de caracteres no texto BRUTO (antes de trim/split/join/map).
+  if (texto.length > ENTRADA_MAX_CARACTERES) {
+    return {
+      ok: false,
+      erro: `A entrada é muito longa (o limite é de ${ENTRADA_MAX_CARACTERES} caracteres). Cole menos dezenas por vez — a aposta já marcada continua.`,
+    };
+  }
+
   const limpo = texto.trim();
   if (limpo === '') {
     return { ok: false, erro: 'Digite ou cole as dezenas para aplicar.' };
   }
 
+  // O split é seguro: a entrada já tem no máximo 2000 caracteres.
   const tokens = limpo.split(/[^0-9]+/).filter((t) => t !== '');
+
+  // 2) Teto de grupos de dígitos (antes de join/map).
+  if (tokens.length > ENTRADA_MAX_TOKENS) {
+    return {
+      ok: false,
+      erro: `São muitas dezenas de uma vez (o limite é de ${ENTRADA_MAX_TOKENS}). Cole uma quantidade menor — a aposta já marcada continua.`,
+    };
+  }
+  if (tokens.length === 0) {
+    return { ok: false, erro: 'Digite ou cole as dezenas para aplicar.' };
+  }
+
   const digitos = tokens.join('');
 
   let brutas: number[];

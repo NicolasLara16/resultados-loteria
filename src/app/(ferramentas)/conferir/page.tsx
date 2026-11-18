@@ -10,12 +10,13 @@ import { UpdateStatus, resolverIndicador } from '@/components/lottery/UpdateStat
 import { BetBoard } from '@/components/confere/BetBoard';
 import { listEnabled } from '@/lotteries/core/registry';
 import { getDrawService } from '@/lib/ui/draw-service';
+import { absoluteUrl } from '@/lib/seo/site';
 
 export const metadata: Metadata = {
   title: 'Conferir apostas',
   description:
     'Conferidor gratuito de apostas das loterias CAIXA: individual, 100% no navegador, sem cadastro e sem armazenar apostas.',
-  alternates: { canonical: '/conferir' },
+  alternates: { canonical: absoluteUrl('/conferir') }, // D62
 };
 
 /**

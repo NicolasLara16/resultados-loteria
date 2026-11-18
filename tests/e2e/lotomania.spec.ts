@@ -70,9 +70,9 @@ test.describe('Lotomania — páginas informativas (fixture real 2997)', () => {
     const ld = await page
       .locator('script[type="application/ld+json"]')
       .evaluateAll((els) => els.map((e) => String(e.textContent)).join(' | '));
-    expect(ld).toContain('"@type":"Event"');
-    expect(ld).toContain('2026-11-09');
-    expect(ld).toContain('"@type":"BreadcrumbList"');
+    // D59 (docs/18 §1.6): o Event saiu do JSON-LD (WebPage no lugar); sem
+    // SITE_URL no E2E o HTML não emite ld+json algum — Event NUNCA volta.
+    expect(ld).not.toContain('"@type":"Event"');
     // Premiação oficial REAL (fixture 2997): faixas 2–6 com valores;
     // 20 acertos e 0 acertos com 0 ganhadores (acumuladas nesta faixa).
     await expect(page.getByText(/R\$\s*127\.895,47/).first()).toBeVisible();

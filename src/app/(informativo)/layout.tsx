@@ -6,6 +6,7 @@ import '@/styles/globals.css';
 import { Footer } from '@/components/layout/Footer';
 import { Header } from '@/components/layout/Header';
 import { SkipLink } from '@/components/layout/SkipLink';
+import { metadataBaseUrl } from '@/lib/site-url';
 
 /** Inter self-hosted pelo next/font (docs/03 §5): zero requisição a terceiros. */
 const inter = Inter({
@@ -20,7 +21,7 @@ const inter = Inter({
  * anúncios do C5 (M6). Não existe app/layout.tsx comum.
  */
 export const metadata: Metadata = {
-  metadataBase: process.env.SITE_URL ? new URL(process.env.SITE_URL) : undefined,
+  metadataBase: metadataBaseUrl(), // D62: só SITE_URL, nunca o Host
   title: { default: 'Portal de Loterias', template: '%s | Portal de Loterias' },
   description:
     'Resultados e conferência de loterias CAIXA, gratuito, sem cadastro: a conferência roda 100% no seu navegador.',

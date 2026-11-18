@@ -17,14 +17,15 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
-    "test:lighthouse": "lhci autorun --config=lighthouserc.json",
+    "test:lighthouse": "npm run build:cli && lhci autorun --config=lighthouserc.cjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "ci": "npm run lint && npm run typecheck && npm test && npm run build",
     "ingest": "npm run build:cli && node dist/cli/scripts/ingest.js",
     "ingest:tick": "npm run build:cli && node dist/cli/scripts/ingest.js tick --all",
     "ingest:daemon": "npm run build:cli && node dist/cli/scripts/ingest.js daemon",
-    "audit:gate": "node scripts/audit-gate.mjs"
+    "audit:gate": "node scripts/audit-gate.mjs",
+    "bundle:report": "node scripts/bundle-report.mjs"
   },
   "dependencies": {
     "next": "16.4.6",

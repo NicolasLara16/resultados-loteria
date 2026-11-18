@@ -98,8 +98,9 @@ Não existe tabela fixa: os dias reais da Mega já divergiram do docs/01 §5. Pa
 - **Circuit-breaker por host:**
   - 5 falhas de rede ou 5xx seguidas abrem o circuito por 15 min; depois, *half-open* com 1 GET.
   - **403, captcha ou ShieldSquare** abrem o circuito por 6 h, registram `errorClass: 'blocked'` e geram um alerta no log. Nunca se tenta contornar (regra 7).
-  - 429 respeita `Retry-After`.
-- **Isolamento:** cada modalidade tem seu próprio lock (D23), seu próprio `try/catch` e seu próprio status. Exceção, payload rejeitado ou lock ocupado numa modalidade não afeta as demais.
+  - 429 respeita `Retry-After` (com espera conservadora enquanto o cabeçalho não é legível).
+- **PARADA GLOBAL EM ANTI-BOT (D69; decisão do manager, 2026-11-18; correção do auditor-seg):** ao primeiro sinal de anti-bot (403/captcha/ShieldSquare) em **qualquer fonte**, a **execução inteira para** — nenhuma outra fonte nem concurso é tentado naquela execução, nada é persistido a partir daquela resposta (concursos válidos buscados ANTES do sinal persistem), e o comando sai com **código 2** e o log `ingest.anti_bot_stop` (`lottery`, `contest` pedido, `resumeContest` de retomada e `host`). No `tick`/`daemon`, o **tick inteiro para** (nenhuma outra modalidade é tentada na passada); os hosts afetados ficam `blocked` por 6 h no `status.json` (circuit-breaker) e a modalidade afetada **só retoma após esse prazo** (`nextAttemptAt` empurrado pelo `retryAfterAt`). Falhas NÃO anti-bot (5xx, timeout, rede, 429) continuam com o fallback/backoff atuais. Implementação única em `src/data/ingest/net.ts` (usada por comandos diretos e worker).
+- **Isolamento:** cada modalidade tem seu próprio lock (D23), seu próprio `try/catch` e seu próprio status. Exceção, payload rejeitado ou lock ocupado numa modalidade não afeta as demais — **exceto a parada D69, que vale para todo o processo** (regra 7).
 - **Fonte comunitária:** dado do fallback continua `verifiedOfficial: false` e passa por `reconcile` só com fontes oficiais (docs/09 §4.2).
 
 ### 2.4 Estado e health
@@ -235,7 +236,13 @@ O docs/17 e as D52–D56 foram **aprovados**:
 
 **Infra (adm-eng, 2026-11-17):** o `Dockerfile` ganhou uma guarda depois do `npm run build:cli`. O JS compilado da CLI é executado sem argumentos e precisa sair com 64 (uso inválido). Qualquer outro código aborta o build da imagem. Isso fecha a regressão C1/C2 no nível da imagem, como complemento ao smoke test da A1.
 
-### 6.1 Cabeçalhos e TTLs recomendados para uma CDN futura (não implementar)
+### 6.1 Limitação conhecida do backfill (2026-11-18; observação do manager no backfill real)
+
+- **Sintoma:** com a Lotomania 2999/3000 já no disco (do catch-up), `backfill 2951..2999` falhou com `recusado gravar snapshot com lacunas` — o 1º lote persistido (2951–2960) deixava lacuna até 2999 (D23: snapshot sem lacunas). O manager contornou apagando o snapshot e rodando 2951..3000 num só intervalo.
+- **Regra (implementada, mensagem clara no CLI):** o backfill só roda em **snapshot vazio** ou com a janela **ADJACENTE** à faixa existente (`start = lastContest + 1` ou `end = firstContest − 1`) ou **contida** nela (idempotente). A checagem acontece **dentro do lock e antes de qualquer GET**; janela não adjacente → log `backfill.janela_nao_adjacente` e **exit 64** (uso inválido), sem buscar nada.
+- **Solução proposta (NÃO implementada nesta fase; baixa prioridade):** para snapshot não vazio, buscar **de `newest − 1` para baixo** e persistir apenas lotes adjacentes à faixa existente, ou montar a janela completa em memória antes de mesclar (o teto N=50 da D70 continua valendo). Decidir com o auditor-seg quando o histórico completo (D36) for liberado.
+
+### 6.2 Cabeçalhos e TTLs recomendados para uma CDN futura (não implementar)
 
 | Rota | Origem envia | Regra na CDN |
 |---|---|---|
@@ -249,7 +256,7 @@ O docs/17 e as D52–D56 foram **aprovados**:
 - Não cachear cookies nem `Set-Cookie`. Purge só manual, fora do app (sem endpoint, D22).
 - Os cabeçalhos de segurança (`src/proxy.ts`) precisam passar intactos.
 
-### 6.2 Escolhas registradas da A5 (op-logica, 2026-11-17)
+### 6.3 Escolhas registradas da A5 (op-logica, 2026-11-17)
 
 Implementação em `src/data/ingest/tick.ts` (`tickOnce`/`runDaemon`/`runTick`) e comandos `tick`/`daemon` em `scripts/ingest.ts`:
 

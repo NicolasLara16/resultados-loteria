@@ -9,6 +9,9 @@ import type { NextConfig } from 'next';
  */
 const nextConfig: NextConfig = {
   output: 'standalone',
+  // Etapa G (docs/18 §2.3/§2.5): não há imagens raster; sem otimizador de
+  // imagens em runtime (tira o sharp do caminho crítico e do multi-arch).
+  images: { unoptimized: true },
   poweredByHeader: false,
   reactStrictMode: true,
   experimental: {

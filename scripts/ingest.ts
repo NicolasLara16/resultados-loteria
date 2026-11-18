@@ -22,6 +22,7 @@
  */
 
 import {
+  BACKFILL_MAX_CONTESTS,
   EXIT_PAYLOAD_REJECTED,
   EXIT_SNAPSHOT_CORRUPT,
   EXIT_USAGE,
@@ -201,6 +202,12 @@ async function main(argv: readonly string[]): Promise<number> {
         const end = Number(flags.get('end'));
         if (!Number.isInteger(start) || !Number.isInteger(end)) {
           return failUsage('backfill exige --start=A --end=B');
+        }
+        // Teto N=50 por execução (janela do manager; D36): uso inválido → 64.
+        if (end - start + 1 > BACKFILL_MAX_CONTESTS) {
+          return failUsage(
+            `janela de backfill (end − start + 1 = ${end - start + 1}) excede o teto de ${BACKFILL_MAX_CONTESTS} concursos por execução: divida em execuções de até ${BACKFILL_MAX_CONTESTS}`,
+          );
         }
         return await runBackfill(options, start, end);
       }

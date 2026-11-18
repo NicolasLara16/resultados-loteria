@@ -55,9 +55,9 @@ test.describe('Lotofácil — páginas informativas (fixture real 3826)', () => 
     const ld = await page
       .locator('script[type="application/ld+json"]')
       .evaluateAll((els) => els.map((e) => String(e.textContent)).join(' | '));
-    expect(ld).toContain('"@type":"Event"');
-    expect(ld).toContain('2026-11-10');
-    expect(ld).toContain('"@type":"BreadcrumbList"');
+    // D59 (docs/18 §1.6): o Event saiu do JSON-LD (WebPage no lugar); sem
+    // SITE_URL no E2E o HTML não emite ld+json algum — Event NUNCA volta.
+    expect(ld).not.toContain('"@type":"Event"');
     // Premiação oficial: 5 faixas do rateio real (R$ 408.185,03 para 15 acertos).
     await expect(page.getByText(/R\$\s*408\.185,03/).first()).toBeVisible();
     await expect(page.locator('a[href="/lotofacil/conferir?concurso=3826"]')).toBeVisible();

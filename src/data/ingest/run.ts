@@ -227,11 +227,14 @@ interface FetchChainOutcome {
   sha256: string;
   /** payload rejeitado por schema/consistência (código 3; falha fechada). */
   rejected: boolean;
+  /** D69: execução inteira parada por anti-bot (403/captcha) nesta busca. */
+  antiBot: boolean;
 }
 
 /** Percorre a cadeia de fontes; HTTP 500/4xx = tenta a próxima. O guarda
  * (net.ts) espaça CADA GET em ≥ 5 s (inclusive entre fontes) e, com
- * 403/captcha, BLOQUEIA o host para o resto da execução (regra 7). */
+ * 403/captcha, PARA A EXECUÇÃO INTEIRA (D69: primeiro sinal de anti-bot —
+ * nenhuma outra fonte nem concurso é tentado; regra 7). */
 async function fetchContest(
   guard: FetchGuard,
   fetchFn: FetchFn,
@@ -240,6 +243,8 @@ async function fetchContest(
   log: IngestLog,
   sources: SourceId[],
   bases: SourceBases,
+  /** Concurso de retomada da execução (p/ o log D69; ex.: lastSaved + 1). */
+  resumeContest: number | null = null,
 ): Promise<FetchChainOutcome> {
   for (const source of sources) {
     const url = buildSourceUrl(source, lottery, contest, bases);
@@ -257,6 +262,27 @@ async function fetchContest(
     }
     if (status >= 400) {
       log('ingest.source_failed', { lottery, source, url, httpStatus: status });
+      // D69 (parada global em anti-bot): 403/captcha em QUALQUER fonte para
+      // a execução — nenhuma outra fonte nem concurso é tentado.
+      if (guard.antiBotHit !== undefined) {
+        log('ingest.anti_bot_stop', {
+          lottery,
+          contest,
+          host: guard.antiBotHit,
+          resumeContest,
+          note: 'regra 7: parada global; retome a partir de resumeContest em outra execução',
+        });
+        return {
+          draw: null,
+          bytes: 0,
+          url,
+          source,
+          fetchedAt: new Date().toISOString(),
+          sha256,
+          rejected: false,
+          antiBot: true,
+        };
+      }
       continue; // HTTP 500 = "indisponível": próxima fonte (docs/09 §4.3)
     }
     const fetchedAt = new Date().toISOString();
@@ -268,7 +294,16 @@ async function fetchContest(
         source,
         bytes: body.length,
       });
-      return { draw, bytes: body.length, url, source, fetchedAt, sha256, rejected: false };
+      return {
+        draw,
+        bytes: body.length,
+        url,
+        source,
+        fetchedAt,
+        sha256,
+        rejected: false,
+        antiBot: false,
+      };
     } catch (err) {
       if (err instanceof ConsistencyError) {
         log('ingest.payload_rejected', {
@@ -279,7 +314,16 @@ async function fetchContest(
         });
         // Payload rejeitado: NÃO tenta outra fonte para o mesmo concurso
         // (falha fechada; divergência real precisa de alerta humano).
-        return { draw: null, bytes: 0, url, source, fetchedAt, sha256, rejected: true };
+        return {
+          draw: null,
+          bytes: 0,
+          url,
+          source,
+          fetchedAt,
+          sha256,
+          rejected: true,
+          antiBot: false,
+        };
       }
       // JSON inválido: tenta a próxima fonte (resposta não-JSON = fonte quebrada).
       log('ingest.source_failed', { lottery, source, url, error: String(err).slice(0, 160) });
@@ -287,9 +331,8 @@ async function fetchContest(
     }
   }
   if (allHostsUnavailable(guard.circuit, guard.now())) {
-    // Todas as fontes indisponíveis (403/captcha abre `blocked` por 6 h; 5
-    // falhas de rede/5xx abre por 15 min): nada a tentar nesta execução
-    // (regra 7 — nunca se contorna; docs/17 §2.3).
+    // Todas as fontes indisponíveis (5 falhas de rede/5xx abre por 15 min;
+    // 403/captcha JÁ parou a execução antes, via D69): nada a tentar.
     log('ingest.all_sources_blocked', { lottery, contest });
   }
   return {
@@ -300,6 +343,7 @@ async function fetchContest(
     fetchedAt: new Date().toISOString(),
     sha256: '',
     rejected: false,
+    antiBot: false,
   };
 }
 
@@ -438,7 +482,22 @@ export async function runLatest(
     log,
     chain(options),
     chainBases(options),
+    existing.draws.length === 0 ? null : lastSaved + 1,
   );
+  if (latest.antiBot) {
+    // D69: parada global em anti-bot — nada persistido, exit 2 (a execução
+    // inteira parou no primeiro 403/captcha; o log `ingest.anti_bot_stop`
+    // já saiu com o concurso de retomada).
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode: EXIT_ALL_SOURCES_FAILED,
+    });
+    return EXIT_ALL_SOURCES_FAILED;
+  }
   if (!latest.draw) {
     const code = latest.rejected ? EXIT_PAYLOAD_REJECTED : EXIT_ALL_SOURCES_FAILED;
     log('ingest.summary', {
@@ -527,7 +586,25 @@ export async function runLatest(
       log,
       chain(options),
       chainBases(options),
+      n, // concurso de retomada (D69)
     );
+    if (fetched.antiBot) {
+      // D69: para o catch-up no primeiro sinal. Os concursos buscados
+      // ANTES do sinal (respostas válidas) são persistidos normalmente;
+      // a partir da resposta anti-bot, nada. Exit 2.
+      if (pending.length > 0) {
+        await persist(options, log, pending);
+      }
+      log('ingest.summary', {
+        added: 0,
+        updated: 0,
+        partial: 0,
+        unverified: 0,
+        durationMs: 0,
+        exitCode: EXIT_ALL_SOURCES_FAILED,
+      });
+      return EXIT_ALL_SOURCES_FAILED;
+    }
     if (!fetched.draw) {
       const code = fetched.rejected ? EXIT_PAYLOAD_REJECTED : EXIT_ALL_SOURCES_FAILED;
       log('ingest.summary', {
@@ -571,7 +648,20 @@ export async function runContest(
     log,
     chain(options),
     chainBases(options),
+    contest,
   );
+  if (fetched.antiBot) {
+    // D69: parada global em anti-bot → exit 2 (nada persistido).
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode: EXIT_ALL_SOURCES_FAILED,
+    });
+    return EXIT_ALL_SOURCES_FAILED;
+  }
   if (!fetched.draw) {
     const code = fetched.rejected ? EXIT_PAYLOAD_REJECTED : EXIT_ALL_SOURCES_FAILED;
     log('ingest.summary', {
@@ -642,7 +732,24 @@ export async function runRefreshPartial(
       log,
       chain(options),
       chainBases(options),
+      contest,
     );
+    if (fetched.antiBot) {
+      // D69: parada global em anti-bot → exit 2 (nada persistido daqui em
+      // diante; concursos buscados antes do sinal persistem).
+      if (incoming.length > 0) {
+        await persist(options, log, incoming);
+      }
+      log('ingest.summary', {
+        added: 0,
+        updated: 0,
+        partial: partials.length,
+        unverified: 0,
+        durationMs: 0,
+        exitCode: EXIT_ALL_SOURCES_FAILED,
+      });
+      return EXIT_ALL_SOURCES_FAILED;
+    }
     if (fetched.draw) {
       incoming.push(fetched.draw);
     }
@@ -708,10 +815,21 @@ export async function runReconcile(
     // reconcile usa SÓ fontes oficiais (docs/09 §4.2).
     let official: FetchChainOutcome | null = null;
     for (const source of ['caixaPrimary', 'caixaSecondary'] as SourceId[]) {
+      if (guard.antiBotHit !== undefined) {
+        // D69: parada global em anti-bot — para concursos e fontes.
+        log('ingest.anti_bot_stop', {
+          lottery: options.lottery,
+          contest,
+          host: guard.antiBotHit,
+          resumeContest: contest,
+          note: 'regra 7: reconcile interrompido; retome em outra execução',
+        });
+        break;
+      }
       const url = buildSourceUrl(source, options.lottery, contest, chainBases(options));
       try {
-        // O guardFetch espaça (1 req/5 s global) e bloqueia o host em
-        // 403/captcha (regra 7) — mesmo no reconcile.
+        // O guardFetch espaça (1 req/5 s global) e, com 403/captcha, sinaliza
+        // a parada global (D69) — mesmo no reconcile.
         const result = await fetch(url);
         const fetchedAt = new Date().toISOString();
         official = {
@@ -732,6 +850,7 @@ export async function runReconcile(
           fetchedAt,
           sha256: result.sha256,
           rejected: false,
+          antiBot: false,
         };
         break;
       } catch (err) {
@@ -742,6 +861,9 @@ export async function runReconcile(
           error: String(err).slice(0, 160),
         });
       }
+    }
+    if (guard.antiBotHit !== undefined) {
+      break; // D69: nenhum outro concurso é tentado na execução
     }
     if (!official || !official.draw) {
       continue;
@@ -1016,9 +1138,28 @@ async function runLatestThenRefreshReconcile(
 }
 
 /**
+ * Teto do backfill POR EXECUÇÃO (janela do manager, 2026-11-18; D36):
+ * no máximo 50 concursos por comando — o parâmetro antigo aceitava até
+ * 100.000 e o 50 do lote era só o tamanho de gravação (achado do
+ * auditor-seg). Injetável nos testes via chamada direta de `runBackfill`.
+ */
+export const BACKFILL_MAX_CONTESTS = 50;
+
+/**
+ * Persistência INCREMENTAL do backfill (achado real de 2026-11-18): grava a
+ * cada `BACKFILL_PERSIST_EVERY` concursos (10) — uma rejeição no meio da
+ * janela NÃO perde o que já foi validado (a captura da Lotomania 2990
+ * perdeu 39 concursos porque o lote era de 50). Atômico e sob o lock
+ * (D23); continua parando na rejeição (fail-closed).
+ */
+export const BACKFILL_PERSIST_EVERY = 10;
+
+/**
  * `backfill --from-api --start=A --end=B`: carga inicial do histórico pela
  * API oficial (~1 req/5 s, em lotes de 50, D30). IMPLEMENTADO, mas NÃO
  * EXECUTAR sem liberação explícita do manager (a flag exige --from-api).
+ * Teto por execução: `end − start + 1 ≤ BACKFILL_MAX_CONTESTS` (50) e
+ * persistência incremental a cada `BACKFILL_PERSIST_EVERY` (10).
  */
 export async function runBackfill(
   options: CliOptions,
@@ -1039,12 +1180,104 @@ export async function runBackfill(
     });
     return EXIT_USAGE;
   }
-  await withLock(
+  if (end - start + 1 > BACKFILL_MAX_CONTESTS) {
+    // Teto N=50 por execução (janela do manager; D36): uso inválido → 64.
+    log('backfill.range_too_large', {
+      lottery: options.lottery,
+      start,
+      end,
+      total: end - start + 1,
+      limit: BACKFILL_MAX_CONTESTS,
+      note: 'divida a janela em execuções de até 50 concursos (retomável; D36)',
+    });
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode: EXIT_USAGE,
+    });
+    return EXIT_USAGE;
+  }
+  // LIMITAÇÃO CONHECIDA (2026-11-18; observação do manager no backfill real
+  // da Lotomania): com snapshot NÃO vazio, a janela tem de ser ADJACENTE à
+  // faixa existente (start = lastContest + 1 ou end = firstContest − 1) ou
+  // estar contida nela — um lote que deixa lacuna até concursos mais novos
+  // é recusado pelo store (D23: snapshot sem lacunas). Detecção ANTES de
+  // qualquer GET, com mensagem clara (exit 64).
+  try {
+    const existing = readExisting(options.dataDir, options.lottery);
+    const first = existing.draws[0]?.contest;
+    const last = existing.draws[existing.draws.length - 1]?.contest;
+    if (first !== undefined && last !== undefined) {
+      const adjacenteOuContida = start <= last + 1 && end >= first - 1;
+      if (!adjacenteOuContida) {
+        log('backfill.janela_nao_adjacente', {
+          lottery: options.lottery,
+          start,
+          end,
+          snapshot: { firstContest: first, lastContest: last },
+          note: 'backfill só em snapshot VAZIO ou com a janela ADJACENTE à faixa existente (start = lastContest+1, end = firstContest−1) ou contida nela; apagar o snapshot exige decisão do manager (D23)',
+        });
+        log('ingest.summary', {
+          added: 0,
+          updated: 0,
+          partial: 0,
+          unverified: 0,
+          durationMs: 0,
+          exitCode: EXIT_USAGE,
+        });
+        return EXIT_USAGE;
+      }
+    }
+  } catch (err) {
+    if (err instanceof SnapshotCorruptError) {
+      // Snapshot corrompido: fail-closed (D23) antes de qualquer GET.
+      log('ingest.snapshot_corrupt', {
+        lottery: options.lottery,
+        error: String(err.message).slice(0, 200),
+      });
+      log('ingest.summary', {
+        added: 0,
+        updated: 0,
+        partial: 0,
+        unverified: 0,
+        durationMs: 0,
+        exitCode: EXIT_SNAPSHOT_CORRUPT,
+      });
+      return EXIT_SNAPSHOT_CORRUPT;
+    }
+    throw err;
+  }
+  // LIMITAÇÃO CONHECIDA (2026-11-18; observação do manager no backfill real
+  // da Lotomania): com snapshot NÃO vazio, a janela tem de ser ADJACENTE à
+  // faixa existente (start = lastContest + 1 ou end = firstContest − 1) ou
+  // estar contida nela — um lote que deixa lacuna até concursos mais novos
+  // é recusado pelo store (D23: snapshot sem lacunas). A checagem fica
+  // DENTRO do lock (sem corrida) e ANTES de qualquer GET, com mensagem
+  // clara (exit 64).
+  return await withLock(
     options.dataDir,
     options.lottery,
     'backfill',
     async (token) => {
       const existing = readExisting(options.dataDir, options.lottery);
+      const first = existing.draws[0]?.contest;
+      const last = existing.draws[existing.draws.length - 1]?.contest;
+      if (first !== undefined && last !== undefined) {
+        const adjacenteOuContida = start <= last + 1 && end >= first - 1;
+        if (!adjacenteOuContida) {
+          log('backfill.janela_nao_adjacente', {
+            lottery: options.lottery,
+            start,
+            end,
+            snapshot: { firstContest: first, lastContest: last },
+            note: 'backfill só em snapshot VAZIO ou com a janela ADJACENTE à faixa existente (start = lastContest+1, end = firstContest−1) ou contida nela; apagar o snapshot exige decisão do manager (D23)',
+          });
+          return EXIT_USAGE;
+        }
+      }
       let draws = existing.draws;
       let batch: Draw[] = [];
       const guard = ensureGuard(options, options.lottery, log);
@@ -1062,7 +1295,18 @@ export async function runBackfill(
           log,
           chain(options),
           chainBases(options),
+          contest,
         );
+        if (fetched.antiBot) {
+          // D69: parada global em anti-bot — o backfill para e fica
+          // retomável a partir de `contest` (nada persistido da resposta).
+          log('backfill.aborted', {
+            lottery: options.lottery,
+            contest,
+            note: 'anti-bot (403/captcha): recomece em contest em outra execução (regra 7)',
+          });
+          throw new Error(`backfill interrompido por anti-bot em ${contest}`);
+        }
         if (!fetched.draw) {
           log('backfill.aborted', {
             lottery: options.lottery,
@@ -1072,8 +1316,11 @@ export async function runBackfill(
           throw new Error(`backfill interrompido em ${contest}`);
         }
         batch.push(fetched.draw);
-        if (batch.length >= 50) {
-          // ALTO-2: confere o token ANTES de cada persist (seção crítica menor).
+        if (batch.length >= BACKFILL_PERSIST_EVERY) {
+          // Persistência INCREMENTAL (achado 2990): cada lote pequeno é
+          // gravado atômico e sob o lock; uma rejeição adiante não perde
+          // o que já foi validado. ALTO-2: confere o token ANTES de cada
+          // persist (seção crítica menor).
           if (!lockIsOurs(options.dataDir, options.lottery, token)) {
             throw new LockLostError(
               `lock de ${options.lottery} perdido durante o backfill (contest ${contest})`,
@@ -1093,6 +1340,11 @@ export async function runBackfill(
                 .filter((d) => !d.source.verifiedOfficial)
                 .map((d) => d.contest),
               command: 'backfill',
+            });
+            log('backfill.parcial', {
+              lottery: options.lottery,
+              ate: contest,
+              total: merged.draws.length,
             });
           }
           draws = merged.draws;
@@ -1123,18 +1375,20 @@ export async function runBackfill(
         draws = merged.draws;
       }
       log('backfill.done', { lottery: options.lottery, total: draws.length });
+      return EXIT_OK;
     },
     { heartbeatMs: 60_000 }, // lease renovado durante o backfill longo (ALTO-2)
-  );
-  log('ingest.summary', {
-    added: 0,
-    updated: 0,
-    partial: 0,
-    unverified: 0,
-    durationMs: 0,
-    exitCode: EXIT_OK,
+  ).then((exitCode) => {
+    log('ingest.summary', {
+      added: 0,
+      updated: 0,
+      partial: 0,
+      unverified: 0,
+      durationMs: 0,
+      exitCode,
+    });
+    return exitCode;
   });
-  return EXIT_OK;
 }
 
 /** Igualdade normalizada (sem source) para o reconcile (P12). */

@@ -233,6 +233,8 @@ test.describe('capturas dos 4 estados do UpdateStatus (BAIXA-3)', () => {
         ...process.env,
         PORT: String(PORTA_AUX),
         HOSTNAME: '127.0.0.1',
+        // D62: produção exige SITE_URL; loopback local.
+        SITE_URL: process.env.SITE_URL ?? 'http://127.0.0.1:3000',
         DATA_DIR: join(process.cwd(), '.data-e2e', 'status-only'),
       },
       stdio: 'ignore',

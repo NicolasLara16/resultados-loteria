@@ -3,18 +3,20 @@ import { notFound } from 'next/navigation';
 
 import { Container } from '@/components/layout/Container';
 import { ContestCard } from '@/components/lottery/ContestCard';
-import { JsonLd } from '@/components/lottery/JsonLd';
 import { StaleBanner } from '@/components/lottery/StaleBanner';
 import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
 import { UpdateStatus, resolverIndicador } from '@/components/lottery/UpdateStatus';
-import { breadcrumbJsonLd } from '@/components/lottery/structured-data';
+import { formatDateBR } from '@/components/lottery/format';
+import { toNextMetadata } from '@/components/lottery/metadata-next';
 
 import { getLottery } from '@/lotteries/core/registry';
 import { getDrawService } from '@/lib/ui/draw-service';
+import { JsonLd } from '@/lib/seo/json-ld';
+import { breadcrumbJsonLd, itemListJsonLd } from '@/lib/seo/jsonld';
+import { historyMetadata, unavailableMetadata } from '@/lib/seo/metadata';
+import { absoluteUrl, getSiteUrl } from '@/lib/seo/site';
 
 export const revalidate = 60; // docs/17 §2.5 (era 120, D24): página 1 é a mais sensível
-
-const BASE_URL = process.env.SITE_URL ?? '';
 
 interface PageProps {
   params: Promise<{ loteria: string }>;
@@ -25,14 +27,21 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const lottery = getLottery(loteria);
   if (!lottery) return { title: 'Página não encontrada' };
   const estado = await getDrawService().listRange(lottery.id, 1);
-  if (estado.state === 'unavailable') {
-    return { title: `Histórico ${lottery.name}`, robots: { index: false, follow: true } };
+  // Etapa D (docs/18 §1.2/§1.5): p.1 INDEXÁVEL com o intervalo REAL da página;
+  // unavailable/not-found mantêm 200 noindex (D28).
+  if (estado.state === 'unavailable' || estado.state === 'not-found') {
+    return toNextMetadata(unavailableMetadata(lottery, `/${lottery.slug}/historico`));
   }
-  return {
-    title: `Histórico de resultados da ${lottery.name}`,
-    description: `Todos os concursos da ${lottery.name} arquivados neste portal, com paginação de 20 em 20.`,
-    alternates: { canonical: `/${lottery.slug}/historico` },
-  };
+  const itens = estado.data.items;
+  return toNextMetadata(
+    historyMetadata(lottery, {
+      page: 1,
+      firstContest: itens.at(-1)?.contest,
+      lastContest: itens[0]?.contest,
+      firstDrawDate: itens.at(-1)?.drawDate,
+      lastDrawDate: itens[0]?.drawDate,
+    }),
+  );
 }
 
 /** Histórico página 1 (docs/10 §2, Tela 4): mais recentes primeiro. */
@@ -55,23 +64,42 @@ export default async function HistoricoPage({ params }: PageProps) {
     expectedContest: estado.state === 'stale' ? estado.expectedContest : null,
   });
 
+  // JSON-LD (etapa D): ItemList com os concursos REAIS da página + Breadcrumb
+  // IGUAL à trilha visível; só com SITE_URL (URL absoluta obrigatória, D62).
+  const base = getSiteUrl();
+  const comDadoJsonLd = base !== '' && comDado ? estado.data.items : null;
+
   return (
     <Container className="py-8 sm:py-12">
-      <JsonLd
-        data={[
-          breadcrumbJsonLd(BASE_URL, [
-            { name: 'Início', path: '/' },
-            { name: lottery.name, path: `/${lottery.slug}` },
-            { name: 'Histórico', path: `/${lottery.slug}/historico` },
-          ]),
-          {
-            '@context': 'https://schema.org',
-            '@type': 'CollectionPage',
-            name: `Histórico ${lottery.name}`,
-            inLanguage: 'pt-BR',
-          },
-        ]}
-      />
+      {/* docs/18 §1.6: trilha VISÍVEL = itens do BreadcrumbList (mesmos itens). */}
+      <nav aria-label="Trilha de navegação" className="text-sm text-text-muted">
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- D21: navegação de documento completo */}
+        <a href="/" className="underline-offset-2 hover:underline">
+          Início
+        </a>{' '}
+        /{' '}
+        <a href={`/${lottery.slug}`} className="underline-offset-2 hover:underline">
+          {lottery.name}
+        </a>{' '}
+        / <span aria-current="page">Histórico</span>
+      </nav>
+      {comDadoJsonLd !== null && (
+        <JsonLd
+          node={[
+            breadcrumbJsonLd([
+              { name: 'Início', url: absoluteUrl('/') },
+              { name: lottery.name, url: absoluteUrl(`/${lottery.slug}`) },
+              { name: 'Histórico', url: absoluteUrl(`/${lottery.slug}/historico`) },
+            ]),
+            itemListJsonLd(
+              comDadoJsonLd.map((item) => ({
+                name: `Concurso ${item.contest} · ${formatDateBR(item.drawDate)}`,
+                url: absoluteUrl(`/${lottery.slug}/concurso/${item.contest}`),
+              })),
+            ),
+          ]}
+        />
+      )}
       <h1 className="text-2xl font-bold sm:text-3xl">Histórico · {lottery.name}</h1>
       {/* docs/19 §1.3 item 1: barra compacta logo abaixo do <h1>. */}
       <div className="mt-3">

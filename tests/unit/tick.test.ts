@@ -421,6 +421,54 @@ describe('skip "not-due" e runTick (códigos de saída)', () => {
   });
 });
 
+describe('D69: parada global em anti-bot no tick (docs/17 §2.3; regra 7)', () => {
+  it('403 em uma modalidade PARA O TICK INTEIRO; status blocked e retomada em ~6 h', async () => {
+    const source = fakeSources({ status403: true });
+    const summary = await tickOnce(baseOptions({ fetchFn: source.fetch }));
+    expect(summary.antiBot).toBe(true);
+    expect(summary.failed).toBe(1);
+    // O TICK INTEIRO parou: quina (segunda da lista) NÃO foi tentada:
+    expect(existsSync(join(ctx.dir, 'quina', 'status.json'))).toBe(false);
+    // megasena: blocked, com retomada só após as 6 h do circuito:
+    const status = readStatus(ctx.dir, 'megasena');
+    expect(status?.errorClass).toBe('blocked');
+    expect(status?.health).toBe('blocked');
+    expect(status?.retryAfterAt).not.toBeNull();
+    const retryMs = Date.parse(status?.retryAfterAt ?? '');
+    expect(retryMs - currentClock).toBeGreaterThanOrEqual(6 * 60 * 60_000 - 60_000);
+    expect(status?.nextAttemptAt).toBe(status?.retryAfterAt);
+    // log D69 do tick:
+    expect(
+      ctx.events.some((e) => e.event === 'ingest.anti_bot_stop' && e.fields.phase === 'tick'),
+    ).toBe(true);
+    // circuito registrou blocked no host:
+    expect(
+      ctx.events.some((e) => e.event === 'ingest.circuit' && e.fields.outcome === 'blocked'),
+    ).toBe(true);
+  });
+
+  it('runTick: anti-bot → exit 2 mesmo com outra modalidade ok antes do sinal', async () => {
+    // DIRETÓRIO NOVO: megasena ok (200) e quina 403 no MESMO tick → exit 2.
+    const dir2 = mkdtempSync(join(tmpdir(), 'ingest-tick-ab-'));
+    const failing = async (url: string): Promise<FetchResult> => {
+      if (url.includes('/quina')) {
+        return { status: 403, body: 'Forbidden', sha256: 'a'.repeat(64) };
+      }
+      const body = fixtureBody('megasena');
+      const match = /\/(\d+)$/.exec(url);
+      const contest = match ? Number(match[1]) : 3084;
+      const cloned = { ...(JSON.parse(body) as Record<string, unknown>), numero: contest };
+      return { status: 200, body: JSON.stringify(cloned), sha256: 'b'.repeat(64) };
+    };
+    expect(
+      await runTick(
+        baseOptions({ dataDir: dir2, fetchFn: failing, lotteries: ['megasena', 'quina'] }),
+      ),
+    ).toBe(2);
+    rmSync(dir2, { recursive: true, force: true });
+  });
+});
+
 describe('SIGTERM limpo (docs/17 §2.1): tentativa em curso TERMINA, lock liberado, saída 0', () => {
   it('sinal durante a tentativa: a passada conclui, grava status e sai 0', async () => {
     let requestStop: () => void = () => {};

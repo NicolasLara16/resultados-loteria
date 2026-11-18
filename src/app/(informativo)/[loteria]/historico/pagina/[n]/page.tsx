@@ -5,8 +5,10 @@ import { Container } from '@/components/layout/Container';
 import { ContestCard } from '@/components/lottery/ContestCard';
 import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
 import { UpdateStatus } from '@/components/lottery/UpdateStatus';
+import { toNextMetadata } from '@/components/lottery/metadata-next';
 import { getLottery } from '@/lotteries/core/registry';
 import { getDrawService } from '@/lib/ui/draw-service';
+import { historyMetadata, unavailableMetadata } from '@/lib/seo/metadata';
 
 export const revalidate = 3600; // D24: páginas antigas mudam raramente
 export const dynamicParams = true;
@@ -21,14 +23,25 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (!lottery || !/^[1-9][0-9]{0,3}$/.test(n)) return { title: 'Página não encontrada' };
   const page = Number(n);
   const estado = await getDrawService().listRange(lottery.id, page);
-  if (estado.state === 'unavailable' || estado.state === 'not-found') {
+  // Etapa D (D57): p. ≥ 2 → noindex,follow (e FORA do sitemap — já é o caso).
+  if (estado.state === 'unavailable') {
+    return toNextMetadata(
+      unavailableMetadata(lottery, `/${lottery.slug}/historico/pagina/${page}`),
+    );
+  }
+  if (estado.state === 'not-found') {
     return { title: `Histórico ${lottery.name}`, robots: { index: false, follow: true } };
   }
-  return {
-    title: `Histórico da ${lottery.name} · página ${page}`,
-    description: `Concursos da ${lottery.name}, página ${page} de ${estado.data.totalPages}.`,
-    alternates: { canonical: `/${lottery.slug}/historico/pagina/${page}` },
-  };
+  const itens = estado.data.items;
+  return toNextMetadata(
+    historyMetadata(lottery, {
+      page,
+      firstContest: itens.at(-1)?.contest,
+      lastContest: itens[0]?.contest,
+      firstDrawDate: itens.at(-1)?.drawDate,
+      lastDrawDate: itens[0]?.drawDate,
+    }),
+  );
 }
 
 export function generateStaticParams() {

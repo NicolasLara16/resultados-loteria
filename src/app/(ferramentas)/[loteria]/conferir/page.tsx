@@ -13,6 +13,7 @@ import { VolanteBoard } from '@/components/volante/VolanteBoard';
 import { VOLANTE_MODALIDADES, eScaffold } from '@/components/volante/config';
 import { getLottery, listEnabled } from '@/lotteries/core/registry';
 import { getDrawService } from '@/lib/ui/draw-service';
+import { absoluteUrl } from '@/lib/seo/site';
 
 interface PageProps {
   params: Promise<{ loteria: string }>;
@@ -26,7 +27,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   return {
     title: `Conferir apostas da ${lottery.name} online grátis`,
     description: `Conferidor de apostas da ${lottery.name}: individual, 100% no navegador, sem cadastro e sem armazenar apostas. Indexado (D2).`,
-    alternates: { canonical: `/${lottery.slug}/conferir` },
+    alternates: { canonical: absoluteUrl(`/${lottery.slug}/conferir`) }, // D62
   };
 }
 

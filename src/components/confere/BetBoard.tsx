@@ -9,7 +9,7 @@ import { NumberGrid } from './NumberGrid';
 import { CheckerResult } from './CheckerResult';
 import { getRulesForClient, getMirrorForClient } from './rules-client';
 import { completarSelecao, limparSelecao } from './selecao';
-import { parseEntradaRapida } from './entrada-rapida';
+import { ENTRADA_MAX_CARACTERES, parseEntradaRapida } from './entrada-rapida';
 import { formatBRLFromCents, formatInt } from '@/components/lottery/format';
 import { betProgress, countGames, surpresinha } from '@/lotteries/core/check';
 import type {
@@ -238,6 +238,9 @@ export function BetBoard({ lotteryId, draw, contest }: BetBoardProps) {
                 inputMode="numeric"
                 autoComplete="off"
                 spellCheck={false}
+                // Teto cedo (auditor-seg docs/13): a entrada nunca passa do
+                // limite do parser — nada de colagem gigante travando a aba.
+                maxLength={ENTRADA_MAX_CARACTERES}
                 value={entrada}
                 onChange={(e) => {
                   setEntrada(e.target.value);

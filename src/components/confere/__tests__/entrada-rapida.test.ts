@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseEntradaRapida } from '../entrada-rapida';
+import { ENTRADA_MAX_CARACTERES, parseEntradaRapida } from '../entrada-rapida';
 
 /**
  * MV2-05c (docs/19 §6.4): parser PURO da Entrada Rápida. A aposta aplicada
@@ -79,5 +79,63 @@ describe('parseEntradaRapida (Entrada Rápida, MV2-05c)', () => {
   it('entrada vazia dentro do máximo: não valida mínimo (aposta parcial é permitida)', () => {
     const r = parseEntradaRapida('07', UNIVERSO_MEGA, 20);
     expect(r).toEqual({ ok: true, dezenas: [7] });
+  });
+
+  describe('teto antecipado (auditor-seg, BAIXO/robustez docs/13)', () => {
+    it('texto gigante (acima de 2000 caracteres) → erro ANTES de qualquer processamento', () => {
+      const gigante = '1 '.repeat(1500); // 3000 caracteres
+      expect(gigante.length).toBeGreaterThan(ENTRADA_MAX_CARACTERES);
+      const r = parseEntradaRapida(gigante, UNIVERSO_MEGA, 20);
+      expect(r).toMatchObject({ ok: false });
+      if (!r.ok) expect(r.erro).toContain('2000 caracteres');
+    });
+
+    it('10 mil números colados → erro pelo teto de caracteres (não trava)', () => {
+      const dezMil = Array.from({ length: 10_000 }, (_, i) =>
+        String((i % 60) + 1).padStart(2, '0'),
+      ).join(' ');
+      const r = parseEntradaRapida(dezMil, UNIVERSO_MEGA, 20);
+      expect(r).toMatchObject({ ok: false });
+      if (!r.ok) expect(r.erro).toContain('2000 caracteres');
+    });
+
+    it('muitos tokens dentro do teto de caracteres (>300 grupos) → erro de tokens', () => {
+      // 400 grupos de 1 dígito separados por espaço = ~800 caracteres (ok),
+      // mas acima do teto de 300 grupos.
+      const muitos = Array.from({ length: 400 }, () => '1').join(' ');
+      expect(muitos.length).toBeLessThanOrEqual(ENTRADA_MAX_CARACTERES);
+      const r = parseEntradaRapida(muitos, UNIVERSO_MEGA, 20);
+      expect(r).toMatchObject({ ok: false });
+      if (!r.ok) expect(r.erro).toContain('limite é de 300');
+    });
+
+    it('no teto exato ainda processa (300 grupos de 1 dígito)', () => {
+      const exato = Array.from({ length: 300 }, () => '1').join(' ');
+      const r = parseEntradaRapida(exato, UNIVERSO_MEGA, 20);
+      // 300 tokens, todos "1": única dezena 1 (dedupe) → ok.
+      expect(r).toEqual({ ok: true, dezenas: [1] });
+    });
+
+    it('só separadores (sem dígitos) → erro amigável, nunca dezena falsa', () => {
+      for (const soSeparadores of [',,, ;;;', ' ,  ,  ', '--  --']) {
+        const r = parseEntradaRapida(soSeparadores, UNIVERSO_MEGA, 20);
+        expect(r, `entrada "${soSeparadores}"`).toEqual({
+          ok: false,
+          erro: 'Digite ou cole as dezenas para aplicar.',
+        });
+      }
+    });
+
+    it('teto no LIMITE de caracteres (2000 exatos) não é recusado pelo comprimento', () => {
+      // 2000 caracteres exatos de dígitos colados de 2 em 2: passa o teto de
+      // comprimento e cai na validação estrutural (pares + máximo de dezenas).
+      const limite = Array.from({ length: 1000 }, (_, i) =>
+        String((i % 60) + 1).padStart(2, '0'),
+      ).join('');
+      expect(limite.length).toBe(ENTRADA_MAX_CARACTERES);
+      const r = parseEntradaRapida(limite, UNIVERSO_MEGA, 20);
+      expect(r).toMatchObject({ ok: false });
+      if (!r.ok) expect(r.erro).toContain('no máximo 20');
+    });
   });
 });

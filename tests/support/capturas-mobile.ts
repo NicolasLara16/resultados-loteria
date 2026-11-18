@@ -71,6 +71,8 @@ export async function subirServidorAuxiliar(dataDir: string): Promise<void> {
       ...process.env,
       PORT: String(PORTA_AUX),
       HOSTNAME: '127.0.0.1',
+      // D62: produção exige SITE_URL; loopback local.
+      SITE_URL: process.env.SITE_URL ?? 'http://127.0.0.1:3000',
       DATA_DIR: dataDir,
     },
     stdio: 'ignore',

@@ -161,7 +161,7 @@ Ambos compilam a CLI antes e usam `DATA_DIR` (padrão `./.data`). O backfill (D3
 ### 3.3 Variáveis de ambiente
 | Variável | Exemplo | Uso |
 |----------|---------|-----|
-| `SITE_URL` | `https://<dominio>` | canonical, sitemap, OG |
+| `SITE_URL` | `https://<dominio>` | canonical, sitemap, robots, JSON-LD e OG. **Obrigatória em produção (D62):** build-arg do Dockerfile (o build falha sem `https://`) e variável de runtime (o servidor recusa subir sem ela, `src/instrumentation.ts`). Só a origem, sem caminho; `http:` apenas em loopback (E2E/LHCI locais). Nunca derivada do `Host`. |
 | `DATA_DIR` | `/app/data` | DrawRepository |
 | `NEXT_PUBLIC_ADSENSE_CLIENT` | vazio até o gate de anúncios | AdSlot (ID público, não é segredo; só lido em `(informativo)`) |
 | `BACKUP_*` | segredos do destino e da chave de criptografia do backup | só servidor, marcados como *secret* no Coolify |

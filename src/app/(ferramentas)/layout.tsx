@@ -5,6 +5,7 @@ import { Inter } from 'next/font/google';
 import '@/styles/globals.css';
 import { Header } from '@/components/layout/Header';
 import { SkipLink } from '@/components/layout/SkipLink';
+import { metadataBaseUrl } from '@/lib/site-url';
 
 /**
  * Inter self-hosted (docs/03 §5). Repetida aqui para que cada root layout
@@ -25,7 +26,7 @@ const inter = Inter({
  * fora sempre por <a href> (documento completo), nunca next/link/router.
  */
 export const metadata: Metadata = {
-  metadataBase: process.env.SITE_URL ? new URL(process.env.SITE_URL) : undefined,
+  metadataBase: metadataBaseUrl(), // D62: só SITE_URL, nunca o Host
   title: { default: 'Conferir apostas', template: '%s | Portal de Loterias' },
 };
 

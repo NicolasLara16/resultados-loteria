@@ -43,7 +43,60 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # Etapa G (docs/18 §2.3, D67): orçamento de JS por rota (gzip; total e delta da app).
+      - run: npm run bundle:report
       # CLI de ingestão (docs/09 §4.1, D26): o mesmo build da imagem.
       - run: npm run build:cli
-      # Gate de Lighthouse do aceite do C0 (lighthouserc.json: Perf >= 0.95, A11y = 1).
+      # Lighthouse (docs/18 §3.2, D62): URLs geradas de listEnabled() + snapshot E2E
+      # (.data-e2e, criado pelo npm test); SITE_URL de loopback; mediana de 3 execuções.
       - run: npm run test:lighthouse
+
+  # Etapa I (docs/18 §2.5): a imagem de produção builda e SOBE em amd64 e arm64
+  # (VPS Oracle Ampere = arm64). Runners NATIVOS por arquitetura (sem QEMU e sem
+  # actions de terceiros novas); SEM push de imagem e SEM deploy. Se o runner
+  # arm64 não estiver disponível no plano do repositório, trocar por QEMU
+  # (docker/setup-qemu-action fixada por SHA verificado) — docs/06 §2.
+  docker:
+    needs: ci
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Build da imagem (SITE_URL de exemplo, domínio reservado .example)
+        run: docker build --build-arg SITE_URL=https://portal.example -t portal:ci .
+      - name: Arquitetura da imagem = arquitetura do runner
+        run: |
+          expected=$(uname -m)
+          got=$(docker run --rm --entrypoint uname portal:ci -m)
+          echo "runner=$expected imagem=$got"
+          test "$expected" = "$got"
+      - name: Smoke da CLI compilada (uso inválido → exit 64)
+        run: |
+          set +e
+          docker run --rm --entrypoint node portal:ci dist/cli/scripts/ingest.js
+          code=$?
+          set -e
+          test "$code" -eq 64
+      - name: Smoke do servidor (/api/health = 200, sem SITE_URL → recusa subir)
+        run: |
+          docker run -d --name portal -p 127.0.0.1:3000:3000 portal:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/api/health; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3000/api/health
+          curl -fsS http://127.0.0.1:3000/robots.txt | grep -q 'Disallow: /api/'
+          docker rm -f portal
+          set +e
+          docker run --rm -e SITE_URL= portal:ci > /tmp/semurl.log 2>&1 &
+          pid=$!
+          sleep 15
+          kill $pid 2>/dev/null
+          set -e
+          grep -q 'SITE_URL' /tmp/semurl.log

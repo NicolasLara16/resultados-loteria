@@ -23,7 +23,7 @@ import { request as httpsRequest } from 'node:https';
 import { BlockList, isIP } from 'node:net';
 import type { LookupAddress } from 'node:dns';
 
-import { ALLOWED_HOSTNAMES } from './hosts';
+import { ALLOWED_HOSTNAMES, checkTimemaniaF7Url, TIMEMANIA_F7 } from './hosts';
 
 export class FetchError extends Error {
   readonly code:
@@ -309,6 +309,17 @@ export function fetchSourceJson(url: string, options: FetchOptions = {}): Promis
     if (!allowed.has(parsed.hostname)) {
       reject(new FetchError('bad-url', `hostname fora da allowlist: ${parsed.hostname}`));
       return;
+    }
+    // F7 (www.caixa.gov.br, restrito por caminho — hosts.ts): quando o
+    // chamador EXPLÍCITAMENTE inclui o host na allowlist injetada, o caminho
+    // ainda tem de passar pela validação da F7 (página de downloads ou
+    // prefixo de arquivos da Timemania). Fora dela, o host nem entra.
+    if (parsed.hostname === TIMEMANIA_F7.host) {
+      const f7 = checkTimemaniaF7Url(url);
+      if (!f7.ok) {
+        reject(new FetchError('bad-url', `URL fora da allowlist F7: ${f7.reason}`));
+        return;
+      }
     }
     if (parsed.username !== '' || parsed.password !== '') {
       reject(new FetchError('bad-url', 'credenciais na URL não são permitidas'));

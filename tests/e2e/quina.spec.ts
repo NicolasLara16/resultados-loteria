@@ -47,9 +47,9 @@ test.describe('Quina — páginas informativas (fixture real 7164)', () => {
     const ld = await page
       .locator('script[type="application/ld+json"]')
       .evaluateAll((els) => els.map((e) => String(e.textContent)).join(' | '));
-    expect(ld).toContain('"@type":"Event"');
-    expect(ld).toContain('2026-11-10');
-    expect(ld).toContain('"@type":"BreadcrumbList"');
+    // D59 (docs/18 §1.6): o Event saiu do JSON-LD (WebPage no lugar); sem
+    // SITE_URL no E2E o HTML não emite ld+json algum — Event NUNCA volta.
+    expect(ld).not.toContain('"@type":"Event"');
     await expect(page.locator('a[href="/quina/conferir?concurso=7164"]')).toBeVisible();
     const ausente = await page.goto('/quina/concurso/7000');
     expect(ausente?.status()).toBe(404);

@@ -86,6 +86,7 @@
 - **Aposta-Espelho:** nova aposta com os 50 números não registrados na anterior (o bilhete espelho também concorre normalmente; conferência é igual: 50 vs. 20 sorteadas).
 - Teimosinha: **2, 3, 4, 6, 8, 9 ou 12**.
 - Conferência: acertos = |aposta ∩ sorteadas|; a faixa "0 acertos" = complemento (aposta contida no universo menos as sorteadas).
+- **Faixas sem ganhador (evidência F9, fixture 2990 de 21/10/2026, capturada 18/11):** um **prefixo contíguo de faixas zeradas a partir do topo é legítimo no payload oficial** — o 2990 trouxe a faixa 1 (20 acertos) zerada (acumulada) e a faixa 2 (19 acertos) com **0 ganhadores/0 prêmio**, com as faixas 3–6 pagando. É incoerente (rejeitar): faixa zerada **abaixo** de faixa com ganhadores, ganhadores > 0 com prêmio 0 e prêmio > 0 sem ganhadores. Ver D71.
 
 ## 6. Dupla Sena
 

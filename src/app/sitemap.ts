@@ -2,10 +2,11 @@ import type { MetadataRoute } from 'next';
 
 import { listEnabled } from '@/lotteries/core/registry';
 import { getDrawService } from '@/lib/ui/draw-service';
+import { siteUrl } from '@/lib/site-url';
 
 export const revalidate = 3600; // D24
 
-const BASE_URL = process.env.SITE_URL ?? '';
+const BASE_URL = siteUrl(); // D62: origem canônica, nunca o Host
 
 /**
  * Sitemap (docs/10 §2/§6, D2): institucionais + hubs + conferidores

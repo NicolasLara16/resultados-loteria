@@ -1,16 +1,18 @@
 import type { MetadataRoute } from 'next';
 
+import { siteUrl } from '@/lib/site-url';
+
 /**
- * robots (docs/00 D2): NADA é bloqueado — o conferidor é INDEXÁVEL
- * ("conferir mega-sena" é intenção de busca forte e o conteúdo SSR não
- * contém apostas). Institucionais sensíveis seguem indexáveis também.
+ * robots (docs/00 D2; docs/18 §1.4, D62): páginas abertas — o conferidor é
+ * INDEXÁVEL ("conferir mega-sena" é intenção de busca forte e o conteúdo SSR
+ * não contém apostas). `/api/` fica fora (JSON não é conteúdo de busca).
+ * Sitemap sempre ABSOLUTO a partir de `SITE_URL` (nunca do Host); sem
+ * domínio (dev/E2E sem SITE_URL) a linha é omitida em vez de sair relativa.
  */
 export default function robots(): MetadataRoute.Robots {
-  const BASE_URL = process.env.SITE_URL ?? '';
+  const BASE_URL = siteUrl();
   return {
-    rules: { userAgent: '*', allow: '/' },
-    // Sem domínio (SITE_URL vazio, ex.: E2E local) a URL do sitemap ficaria
-    // relativa e inválida — omitimos em vez de emitir linha quebrada.
+    rules: { userAgent: '*', allow: '/', disallow: '/api/' },
     ...(BASE_URL ? { sitemap: `${BASE_URL}/sitemap.xml` } : {}),
   };
 }

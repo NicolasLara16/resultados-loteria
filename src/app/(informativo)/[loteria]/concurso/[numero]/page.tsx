@@ -7,20 +7,21 @@ import { Container } from '@/components/layout/Container';
 import { ContestNav } from '@/components/lottery/ContestNav';
 import { DrawNumbers } from '@/components/lottery/DrawNumbers';
 import { FallbackWarning } from '@/components/lottery/FallbackWarning';
-import { JsonLd } from '@/components/lottery/JsonLd';
 import { PrizeTable } from '@/components/lottery/PrizeTable';
 import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
 import { UpdateStatus } from '@/components/lottery/UpdateStatus';
 import { formatDateBR } from '@/components/lottery/format';
-import { breadcrumbJsonLd, eventJsonLd } from '@/components/lottery/structured-data';
+import { toNextMetadata } from '@/components/lottery/metadata-next';
 
 import { getLottery } from '@/lotteries/core/registry';
 import { getDrawService } from '@/lib/ui/draw-service';
+import { JsonLd } from '@/lib/seo/json-ld';
+import { breadcrumbJsonLd, webPageJsonLd } from '@/lib/seo/jsonld';
+import { contestMetadata, unavailableMetadata } from '@/lib/seo/metadata';
+import { absoluteUrl, getSiteUrl, SITE_NAME } from '@/lib/seo/site';
 
 export const revalidate = 600; // D24 (concurso pode mudar de parcial → completo)
 export const dynamicParams = true;
-
-const BASE_URL = process.env.SITE_URL ?? '';
 
 interface PageProps {
   params: Promise<{ loteria: string; numero: string }>;
@@ -34,22 +35,15 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
   const contest = Number(numero);
   const estado = await getDrawService().getByNumber(lottery.id, contest);
+  // Etapa D (docs/18 §1.2/§8.1): `parcial` → noindex (D28); `unavailable` →
+  // 200 noindex (nunca 404); ok/stale → index com os dados REAIS do draw.
   if (estado.state === 'unavailable') {
-    // docs/10 §4: indisponível é 200 com noindex (nunca 404).
-    return {
-      title: `Resultado ${lottery.name} ${contest}`,
-      robots: { index: false, follow: true },
-    };
+    return toNextMetadata(unavailableMetadata(lottery, `/${lottery.slug}/concurso/${contest}`));
   }
   if (estado.state === 'not-found') {
     return { title: 'Página não encontrada' };
   }
-  const statusSuffix = estado.data.status === 'parcial' ? ' (rateio em apuração)' : '';
-  return {
-    title: `Resultado ${lottery.name} ${contest}: dezenas sorteadas e premiação${statusSuffix}`,
-    description: `Confira o resultado do concurso ${contest} da ${lottery.name} sorteado pela CAIXA: dezenas, ganhadores e prêmios.`,
-    alternates: { canonical: `/${lottery.slug}/concurso/${contest}` },
-  };
+  return toNextMetadata(contestMetadata(lottery, estado.data));
 }
 
 export function generateStaticParams() {
@@ -62,6 +56,8 @@ export function generateStaticParams() {
 /**
  * Página perene do concurso (docs/10 §2, Tela 3): imutável após homologação.
  * `not-found` → 404 real; `unavailable` → 200 noindex (P10).
+ * JSON-LD (D59): BreadcrumbList (IGUAL à trilha visível) + WebPage — NENHUM
+ * Event (diretriz do Google) e nenhum Dataset (D59/D63).
  */
 export default async function ConcursoPage({ params }: PageProps) {
   const { loteria, numero } = await params;
@@ -76,33 +72,38 @@ export default async function ConcursoPage({ params }: PageProps) {
   // Status por modalidade (docs/17 §2.4): leitura tolerante, nunca lança.
   const status = await service.getStatus(lottery.id);
 
+  // JSON-LD só com SITE_URL (URL absoluta obrigatória, D62); o conteúdo vem
+  // do MESMO builder do metadata (mesma canonical/description, S1–S3).
+  const base = getSiteUrl();
+  const comDado = estado.state === 'ok' || estado.state === 'stale';
+  const seo = comDado ? contestMetadata(lottery, estado.data) : null;
+  const nosJsonLd =
+    base === '' || seo === null
+      ? null
+      : [
+          breadcrumbJsonLd([
+            { name: 'Início', url: absoluteUrl('/') },
+            { name: lottery.name, url: absoluteUrl(`/${lottery.slug}`) },
+            {
+              name: `Concurso ${contest}`,
+              url: absoluteUrl(`/${lottery.slug}/concurso/${contest}`),
+            },
+          ]),
+          webPageJsonLd({
+            name: `${lottery.name} · concurso ${contest}`,
+            url: seo.canonical,
+            description: seo.description,
+            site: { name: SITE_NAME, url: base },
+          }),
+        ];
+
   return (
     <Container className="py-8 sm:py-12">
-      <JsonLd
-        data={[
-          breadcrumbJsonLd(BASE_URL, [
-            { name: 'Início', path: '/' },
-            { name: lottery.name, path: `/${lottery.slug}` },
-            { name: `Concurso ${contest}`, path: `/${lottery.slug}/concurso/${contest}` },
-          ]),
-          // Event só quando o concurso existe e há dados reais (docs/10 §6.3).
-          ...(estado.state === 'ok' || estado.state === 'stale'
-            ? [
-                eventJsonLd(BASE_URL, {
-                  name: `${lottery.name} · concurso ${contest}`,
-                  drawDate: estado.data.drawDate,
-                  location:
-                    [estado.data.location?.city, estado.data.location?.place]
-                      .filter(Boolean)
-                      .join(' — ') || undefined,
-                }),
-              ]
-            : []),
-        ]}
-      />
+      {nosJsonLd !== null && <JsonLd node={nosJsonLd} />}
       <nav aria-label="Trilha de navegação" className="text-sm text-text-muted">
         {/* D21: breadcrumbs usam <a href> nativo (podem aparecer em 404/entre
-            classes); a regra no-html-link-for-pages é dispensada aqui. */}
+            classes); a regra no-html-link-for-pages é dispensada aqui.
+            docs/18 §1.6: os itens são OS MESMOS do BreadcrumbList acima. */}
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- D21: navegação de documento completo */}
         <a href="/" className="underline-offset-2 hover:underline">
           Início

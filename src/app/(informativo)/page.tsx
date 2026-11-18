@@ -5,23 +5,40 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Container } from '@/components/layout/Container';
 import { DrawNumbers } from '@/components/lottery/DrawNumbers';
-import { JsonLd } from '@/components/lottery/JsonLd';
-import { organizationJsonLd, websiteJsonLd } from '@/components/lottery/structured-data';
 
 import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
 import { UpdateStatus } from '@/components/lottery/UpdateStatus';
 import { listEnabled } from '@/lotteries/core/registry';
 import { getDrawService } from '@/lib/ui/draw-service';
+import { JsonLd } from '@/lib/seo/json-ld';
+import { organizationJsonLd, websiteJsonLd } from '@/lib/seo/jsonld';
+import { absoluteUrl, getSiteUrl, SITE_NAME } from '@/lib/seo/site';
 
 export const revalidate = 60; // docs/17 §2.5 (era 120, D24)
 
+const DESCRICAO_HOME =
+  'Resultados e conferência de apostas das loterias CAIXA, gratuito e sem cadastro: a conferência roda 100% no seu navegador.';
+
 export const metadata: Metadata = {
   title: 'Portal de Loterias',
-  description:
-    'Resultados e conferência de apostas das loterias CAIXA, gratuito e sem cadastro: a conferência roda 100% no seu navegador.',
+  description: DESCRICAO_HOME,
+  alternates: { canonical: absoluteUrl('/') },
+  openGraph: {
+    title: 'Portal de Loterias',
+    description: DESCRICAO_HOME,
+    url: absoluteUrl('/'),
+    siteName: SITE_NAME,
+    locale: 'pt_BR',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Portal de Loterias',
+    description: DESCRICAO_HOME,
+  },
 };
 
-const BASE_URL = process.env.SITE_URL ?? '';
+const BASE_URL = getSiteUrl(); // D62: fonte única; '' fora de produção
 
 /**
  * Home (docs/10 §2 Tela 1 / docs/15 §8.4 item 3): vitrine de TODAS as
@@ -44,7 +61,16 @@ export default async function HomePage() {
 
   return (
     <Container className="py-4 sm:py-10">
-      <JsonLd data={[websiteJsonLd(BASE_URL), organizationJsonLd(BASE_URL)]} />
+      {/* D59: WebSite + Organization — só com SITE_URL (URL absoluta é
+          obrigatória no JSON-LD); E2E/dev sem SITE_URL não emite nada. */}
+      {BASE_URL !== '' && (
+        <JsonLd
+          node={[
+            websiteJsonLd({ siteName: SITE_NAME, url: BASE_URL }),
+            organizationJsonLd({ siteName: SITE_NAME, url: BASE_URL }),
+          ]}
+        />
+      )}
       <h1 className="text-2xl font-bold sm:text-3xl">Portal de Loterias</h1>
       {/* MV2-04 (docs/19 §6.4): subtítulo condensado para o 1º card subir. */}
       <p className="mt-1 max-w-prose text-sm text-text-muted">
