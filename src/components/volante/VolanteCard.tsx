@@ -33,7 +33,9 @@ export function VolanteCard({
           área leva as células da grade 10-col a ~30px@360 / ~33px@390. */}
       <div className="relative md:px-1 md:pt-1">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-xl font-extrabold tracking-tight text-accent sm:text-2xl">{name}</h3>
+          {/* h2 (não h3): vem logo após o h1 da página — heading-order (axe/
+              Lighthouse a11y = 1, X3; revisão adm-eng 18/11). */}
+          <h2 className="text-xl font-extrabold tracking-tight text-accent sm:text-2xl">{name}</h2>
           <small className="text-xs text-text-muted">{resumo}</small>
         </div>
         {children}

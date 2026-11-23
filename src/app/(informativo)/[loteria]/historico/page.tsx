@@ -18,6 +18,16 @@ import { absoluteUrl, getSiteUrl } from '@/lib/seo/site';
 
 export const revalidate = 60; // docs/17 §2.5 (era 120, D24): página 1 é a mais sensível
 
+/**
+ * Sem `generateStaticParams` o Next 16 trata a rota como DINÂMICA (ƒ: SSR a
+ * cada request, `no-store`, sem ISR nem cache de CDN). Lista vazia = gerada
+ * sob demanda e cacheada por `revalidate` (D56/D61; revisão adm-eng, build
+ * de 18/11), como o hub e a paginação.
+ */
+export function generateStaticParams() {
+  return [];
+}
+
 interface PageProps {
   params: Promise<{ loteria: string }>;
 }
