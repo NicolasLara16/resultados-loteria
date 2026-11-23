@@ -3,8 +3,9 @@ import { notFound, permanentRedirect } from 'next/navigation';
 
 import { Container } from '@/components/layout/Container';
 import { ContestCard } from '@/components/lottery/ContestCard';
+import { StaleBanner } from '@/components/lottery/StaleBanner';
 import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
-import { UpdateStatus } from '@/components/lottery/UpdateStatus';
+import { UpdateStatus, resolverIndicador } from '@/components/lottery/UpdateStatus';
 import { toNextMetadata } from '@/components/lottery/metadata-next';
 import { getLottery } from '@/lotteries/core/registry';
 import { getDrawService } from '@/lib/ui/draw-service';
@@ -66,6 +67,17 @@ export default async function HistoricoPaginaPage({ params }: PageProps) {
   // Status por modalidade (docs/17 §2.4): leitura tolerante, nunca lança.
   const status = await service.getStatus(lottery.id);
   const comDado = estado.state === 'ok' || estado.state === 'stale';
+  // UX-8(c) (docs/19 §1.3 matriz): o StaleBanner convive SEM duplicar a frase
+  // do UpdateStatus — modo `contexto` quando o selo já anuncia a causa.
+  const staleEmContexto =
+    estado.state === 'stale' &&
+    (resolverIndicador({
+      status,
+      dataState: estado.state,
+      reason: estado.reason,
+      expectedContest: estado.expectedContest,
+    }).selo?.fonteIndisponivel ??
+      false);
 
   return (
     <Container className="py-8 sm:py-12">
@@ -90,6 +102,19 @@ export default async function HistoricoPaginaPage({ params }: PageProps) {
         </div>
       ) : (
         <>
+          {estado.state === 'stale' && (
+            <div className="mt-4">
+              {/* UX-8(c): mesmo contrato de /historico p.1 — contexto quando
+                  o selo já diz "Fonte indisponível", completo caso contrário. */}
+              <StaleBanner
+                reason={estado.reason}
+                drawDate={estado.data.items[0]?.drawDate ?? ''}
+                expectedContest={estado.expectedContest}
+                modo={staleEmContexto ? 'contexto' : 'completo'}
+                ultimoContest={estado.data.items[0]?.contest ?? null}
+              />
+            </div>
+          )}
           <p className="mt-2 text-sm text-text-muted">
             Página {estado.data.page} de {estado.data.totalPages} · {estado.data.totalDraws}{' '}
             concursos arquivados (ordem decrescente).
