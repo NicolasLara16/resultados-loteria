@@ -236,7 +236,7 @@ export const megaSenaEditorial: EditorialInput = {
             {
               tipo: 'paragrafo',
               texto:
-                'Na Mega-Sena, o prêmio bruto corresponde a {{fato:MS-07.bruto}} da arrecadação total de cada concurso. Sobre esse montante líquido destinado à premiação, a CAIXA aplica uma divisão percentual fixa entre as três faixas principais e separa reservas específicas para os concursos de terminação zero ou cinco e para a edição especial anual.',
+                'Na Mega-Sena, o prêmio bruto corresponde a {{fato:MS-07.bruto}} da arrecadação total de cada concurso. Sobre esse montante líquido destinado à premiação, a CAIXA aplica uma divisão percentual fixa entre as três faixas principais e separa reservas específicas para os concursos de final zero ou cinco e para a Sena do último concurso especial da modalidade.',
               fatos: ['MS-07'],
             },
             { tipo: 'tabela-faixas' },
@@ -308,7 +308,7 @@ export const megaSenaEditorial: EditorialInput = {
             {
               tipo: 'paragrafo',
               texto:
-                'O painel acima exibe a data prevista do próximo concurso e os sorteios recentes registrados diretamente do histórico oficial coletado pelo portal. Como feriados nacionais e programações especiais podem alterar dias de extração ao longo do ano, não publicamos tabela fixa semanal e confiamos apenas nas datas efetivas de cada concurso apurado e divulgado.',
+                'O painel acima exibe a data prevista do próximo concurso e os sorteios recentes registrados diretamente do histórico oficial coletado pelo portal. Como feriados nacionais e programações especiais podem alterar dias de extração no decorrer do calendário, não publicamos tabela fixa semanal e confiamos apenas nas datas efetivas de cada concurso apurado e divulgado.',
               escopo: 'portal',
             },
           ],

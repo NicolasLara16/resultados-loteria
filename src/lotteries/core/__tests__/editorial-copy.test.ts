@@ -147,22 +147,58 @@ describe('Etapa 4B: copy editorial das 4 modalidades habilitadas', () => {
     ]);
   });
 
-  it('V2-M2 e D7: MS-07 segue literal sem atribuir 15% à Virada e {{regra:preco-desde}} declara verificação', () => {
+  it('V2-M2 e D7: MS-07 segue literal sem atribuir 15% à Virada, sem periodicidade "anual" e {{regra:preco-desde}} declara verificação', () => {
     const reports = evaluatePublication(ENTRIES);
     const msHub = reports.find((r) => r.lottery === 'megasena' && r.page === 'hub')!.text;
+    const msRules = reports.find(
+      (r) => r.lottery === 'megasena' && r.page === 'regras-e-premiacao',
+    )!.text;
     const msCal = reports.find(
       (r) => r.lottery === 'megasena' && r.page === 'calendario-de-sorteios',
     )!.text;
     expect(msHub).toContain('último concurso especial da modalidade');
+    expect(msRules).toContain('Sena do último concurso especial da modalidade');
     expect(msCal).toContain('último concurso especial da modalidade');
     expect(msCal).not.toContain('reunindo também os 15%');
+
+    const annualPattern = /\b(anual|anualmente|todo ano|cada ano|ao longo do ano|vez por ano)\b/i;
+    for (const r of reports.filter((x) => x.lottery === 'megasena' || x.lottery === 'lotomania')) {
+      expect(r.text, `${r.lottery}/${r.page} não deve afirmar periodicidade anual`).not.toMatch(
+        annualPattern,
+      );
+    }
 
     for (const { editorial, rules } of ENTRIES) {
       for (const page of EDITORIAL_PAGES) {
         const content = editorial.paginas[page]!;
-        if (!('secoes' in content)) continue;
+        if ('perguntas' in content) {
+          for (const p of content.perguntas) {
+            if (annualPattern.test(p.pergunta) || annualPattern.test(p.resposta)) {
+              const allowedAnnual =
+                (rules.id === 'lotofacil' && p.fatos?.includes('LF-10')) ||
+                (rules.id === 'quina' && p.fatos?.includes('QN-09'));
+              expect(
+                allowedAnnual,
+                `${rules.id}/${page} citou periodicidade anual fora de LF-10/QN-09`,
+              ).toBe(true);
+            }
+          }
+          continue;
+        }
         for (const secao of content.secoes) {
           for (const bloco of secao.blocos) {
+            if (bloco.tipo !== 'paragrafo' && bloco.tipo !== 'lista') continue;
+            const joined = bloco.tipo === 'paragrafo' ? bloco.texto : bloco.itens.join(' ');
+            if (annualPattern.test(joined)) {
+              const fatos = bloco.fatos ?? [];
+              const allowedAnnual =
+                (rules.id === 'lotofacil' && fatos.includes('LF-10')) ||
+                (rules.id === 'quina' && fatos.includes('QN-09'));
+              expect(
+                allowedAnnual,
+                `${rules.id}/${page} bloco citou periodicidade anual fora de LF-10/QN-09`,
+              ).toBe(true);
+            }
             if (bloco.tipo === 'paragrafo' && bloco.texto.includes('{{regra:preco-desde}}')) {
               expect(
                 bloco.texto.toLowerCase(),
