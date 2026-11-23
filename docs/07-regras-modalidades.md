@@ -262,3 +262,111 @@ Resultado oficial **Mega-Sena 3084 (10/11/2026)**: `06 14 22 30 31 37` · 1 ganh
 
 > Fontes das regras: páginas oficiais `loterias.caixa.gov.br/Paginas/{Mega-Sena,Lotofacil,Quina,Lotomania,Dupla-Sena,Timemania,Dia-de-Sorte,Super-Sete,Mais-Milionaria,Federal,Loteca}.aspx`, `Paginas/regras-sorteios.aspx`, landing pages `/wps/portal/loterias/landing/*` (preços, teimosinhas, bolões, rateios) — verificados 11–12/11/2026. Payloads reais: ver `docs/01-fontes-de-dados.md` §1/§3.1.
 > Pendências a confirmar na implementação: preço unitário do Super Sete (R$ 3,00 inferido de bolão), preço do bilhete da Federal, lista oficial dos 80 times da Timemania (extrair do portal/API), rateios oficiais de Dupla Sena/Timemania/Dia de Sorte/Super Sete/+Milionária em % (extrair das respectivas páginas ao integrar).
+
+## 15. Registro de fatos editoriais (V1, D64; adm-eng, 2026-11-23)
+
+Verificação de fatos da etapa V1 (docs/18 §4 #6, §8.3).
+
+- **Origem:** só a leitura das URLs do docs/01 §7, num lote autorizado pelo manager.
+- **Lote:** **9 GETs**, sequenciais, a 1 req/5 s, sem cookies, com timeout de 10 s e corpo de até 1 MB.
+- **Bloqueios:** nenhum 403, captcha ou ShieldSquare.
+- **Corpos:** ficaram fora do repositório. Aqui ficam só o sha256, a data e o trecho conferido.
+
+**Regras do registro:**
+
+- A copy editorial (4B) cita fatos **só** pelo `factId`. Fato `BLOQUEADO` não vai para página pública (D64/D65).
+- Preços e regras numéricas continuam vindo de `src/lotteries/<id>/rules.ts`; este registro os **confirma**, não os substitui.
+- Escopo: as modalidades de `listEnabled()` (Mega-Sena, Lotofácil, Quina, Lotomania). As demais entram depois da habilitação.
+- Próximo passo: auditoria por amostragem do auditor-seg (V2).
+
+### 15.1 Fontes lidas (2026-11-23, UTC)
+
+| # | URL | Hora (UTC) | HTTP | Bytes | sha256 |
+|---|---|---|---|---|---|
+| F1 | https://loterias.caixa.gov.br/Paginas/Mega-Sena.aspx | 13:40:42 | 200 | 121215 | `ab9fa7d39ff1d9f8d0d534096e63d7c4d399734aba1869f28e22f91e074fe183` |
+| F2 | https://loterias.caixa.gov.br/Paginas/Lotofacil.aspx | 13:40:47 | 200 | 99156 | `b6bc169bc79566d82ad7a3659873eae454e6b6d51e3635795799353b60829792` |
+| F3 | https://loterias.caixa.gov.br/Paginas/Quina.aspx | 13:40:52 | 200 | 137312 | `5a27afa249b1d782ed62aef3b756cc8d8a5194fa41b78f9fb07a2babbd21eb6f` |
+| F4 | https://loterias.caixa.gov.br/Paginas/Lotomania.aspx | 13:40:58 | 200 | 76752 | `2a450ee6392185ddfe2a6e233dc11f313574b4080996347e7d62068077a7382c` |
+| F5 | https://loterias.caixa.gov.br/Paginas/regras-sorteios.aspx | 13:41:03 | 200 | 98024 | `8c24b9b07ae45f55e9ff5276abc615f4b0e1b8bd7bd02648a1c552a09e178914` |
+| F6–F9 | https://loterias.caixa.gov.br/wps/portal/loterias/landing/{megasena,lotofacil,quina,lotomania} | 13:41:08–13:41:25 | **302** | ~210 | redirecionam para `.../landing/<id>/Paginas/default.aspx`. Por ser **outra URL**, o redirect **não foi seguido** (regra do lote), e nenhum fato foi tirado das landings |
+
+### 15.2 Mega-Sena (11 verificados, 2 bloqueados)
+
+| factId | Fato | Fonte | Trecho conferido | Status |
+|---|---|---|---|---|
+| MS-01 | Marque de 6 a 20 números dentre os 60 do volante | F1 | "marque de 6 a 20 números no volante" / "dentre os 60 disponíveis no volante de apostas" | VERIFICADO |
+| MS-02 | Aposta mínima (6 números): R$ 6,00 | F1 | "A aposta mínima, de 6 números, custa R$ 6,00." | VERIFICADO |
+| MS-03 | Faixas: 6 (sena), 5 (quina) e 4 (quadra) acertos | F1 | "acertar os 6 números sorteados (…) ao acertar 4 ou 5 números" | VERIFICADO |
+| MS-04 | Teimosinha: 2, 3, 4, 6, 8, 9 ou 12 concursos | F1 | "por 2, 3, 4, 6, 8, 9 ou 12 concursos consecutivos" | VERIFICADO |
+| MS-05 | Surpresinha (o sistema escolhe os números) | F1 | "Surpresinha : deixe que o sistema escolha os números para você" | VERIFICADO |
+| MS-06 | Bolão: preço mínimo R$ 18,00, cota a partir de R$ 7,00, 2 a 100 cotas, até 10 apostas, tarifa de serviço de até 35% | F1 | "preço mínimo de apenas R$ 18,00, com cada cota a partir de R$ 7,00" / "no mínimo 2 e no máximo 100 cotas (…) até 10 apostas por bolão" / "Tarifa de Serviço adicional de até 35%" | VERIFICADO |
+| MS-07 | Prêmio bruto de 43,79% da arrecadação: 40% sena, 10% quina, 10% quadra, 25% acumulam para os concursos de final 0 ou 5, 15% para a sena do último concurso especial | F1 | "O prêmio bruto corresponde a 43,79% da arrecadação" / "40% (…) Sena" / "10% (…) Quina" / "10% (…) Quadra" / "25% (…) concursos de final 0 ou 5" / "15% (…) último concurso especial da modalidade" | VERIFICADO |
+| MS-08 | Sem acertador em uma faixa, o valor acumula para o concurso seguinte na mesma faixa | F1 | "o valor acumula para o concurso seguinte, na respectiva faixa de premiação" | VERIFICADO |
+| MS-09 | Prêmios prescrevem 90 dias após o sorteio (valores vão ao FIES) | F1 | "os prêmios prescrevem 90 dias após a data do sorteio" | VERIFICADO |
+| MS-10 | Mega da Virada: vendas em novembro e dezembro. Prêmios: 90% sena, 5% quina, 5% quadra. Sem sena, o prêmio é rateado entre os acertadores da faixa seguinte | F1 | "Durante os meses de novembro e dezembro" / "90% - primeira faixa (…) 5% - segunda faixa (…) 5% - terceira faixa" / "Não existindo apostas premiadas com seis números (sena), o prêmio será rateado entre os acertadores de cinco números" | VERIFICADO |
+| MS-11 | Concurso especial Mega 30 Anos, com regras próprias (90/5/5) | F1 | "O concurso especial da Mega 30 Anos obedece às seguintes regras." | VERIFICADO |
+| MS-12 | Data do sorteio da Mega da Virada (ex.: "31/dez") | F1 | não consta: "a CAIXA informará com antecedência (…) o número do concurso especial" | **BLOQUEADO** |
+| MS-13 | Dias e horários fixos de sorteio | F1 | a página diz "terças e quintas-feiras, a partir das 21h, e aos domingos, a partir das 11h", mas as datas reais da API divergem (qua/sex/dom/ter, docs/01 §5) | **BLOQUEADO** (X2: sem tabela de dias; só o bloco dinâmico do snapshot) |
+
+### 15.3 Lotofácil (10 verificados, 1 bloqueado)
+
+| factId | Fato | Fonte | Trecho conferido | Status |
+|---|---|---|---|---|
+| LF-01 | Marque entre 15 e 20 números dentre os 25 | F2 | "marque entre 15 e 20 números dentre os 25 disponíveis no volante" | VERIFICADO |
+| LF-02 | Aposta mínima (15 números): R$ 3,50 | F2 | "A aposta mínima, de 15 números, custa R$ 3,50." | VERIFICADO |
+| LF-03 | Faixas: 15, 14, 13, 12 e 11 acertos (1ª a 5ª faixa) | F2 | tabela "1ª Faixa … 5ª Faixa" com "13 números / 12 números / 11 números" + rateio de 15 e 14 | VERIFICADO |
+| LF-04 | Teimosinha: 2, 3, 4, 6, 8, 9, 12, 18 ou 24 concursos | F2 | "por 2, 3, 4, 6, 8, 9, 12, 18 ou 24 concursos" | VERIFICADO |
+| LF-05 | Bolão: preço mínimo R$ 14,00, cota a partir de R$ 4,50, de 2–7 cotas (15 números) a 2–100 cotas (20 números), tarifa de até 35% | F2 | "preço mínimo de apenas R$ 14,00, com cada cota a partir de R$ 4,50" / "no mínimo 2 e no máximo 7 cotas (para apostas com 15 números) (…) 2 a 100 cotas (para 20 números)" / "até 35%" | VERIFICADO |
+| LF-06 | Prêmios fixos: R$ 7,00 (11 acertos), R$ 14,00 (12) e R$ 35,00 (13), deduzidos dos 43,79% | F2 | "R$ 7,00 para as apostas com 11 (…) R$ 14,00 (…) 12 (…) R$ 35,00 (…) 13 prognósticos certos" | VERIFICADO |
+| LF-07 | Rateio do restante: 62% (15), 13% (14), 10% acumulam para os concursos de final 0, 15% para o especial de setembro. Nos concursos de final 0: 72% (15), 13% (14), 15% para o especial | F2 | "62% entre os acertadores de 15 números; 13% (…) 14 números; 10% (…) concursos de final 0; 15% (…) concurso especial realizado em setembro" / "Nos concursos de final 0 (…) 72% (…) 13% (…) 15%" | VERIFICADO |
+| LF-08 | Sem ganhador, o valor acumula na faixa de 15 acertos | F2 | "o valor acumula para o concurso seguinte, na faixa de prêmio com 15 acertos" | VERIFICADO |
+| LF-09 | Prêmios prescrevem 90 dias após o sorteio | F2 | "Os prêmios prescrevem 90 dias após a data do sorteio." | VERIFICADO |
+| LF-10 | Sorteio Especial da Independência = concurso especial de setembro de cada ano | F2 | "Acumulado para Sorteio Especial da Independência" / "concurso especial realizado em setembro de cada ano" | VERIFICADO |
+| LF-11 | Dias e horários de sorteio | F2 | não consta na página (só o link "Saiba tudo sobre os sorteios") | **BLOQUEADO** (X2) |
+
+### 15.4 Quina (9 verificados, 1 bloqueado)
+
+| factId | Fato | Fonte | Trecho conferido | Status |
+|---|---|---|---|---|
+| QN-01 | Aposte de 5 a 15 números dentre os 80 | F3 | "você aposta de 5 a 15 números, dentre os 80 disponíveis" | VERIFICADO |
+| QN-02 | Aposta de 5 números: R$ 3,00 | F3 | "O preço da aposta com 5 números é de R$ 3,00." | VERIFICADO |
+| QN-03 | Faixas: 5 (quina), 4 (quadra), 3 (terno) e 2 (duque) acertos | F3 | "acertadores dos 5 números (…) de 4 (…) de 3 (…) de 2 números" | VERIFICADO |
+| QN-04 | Teimosinha: 3, 6, 12, 18 ou 24 concursos | F3 | "por 3, 6, 12, 18 ou 24 concursos consecutivos" | VERIFICADO |
+| QN-05 | Bolão: preço mínimo R$ 15,00, cota a partir de R$ 4,00, 2 a 50 cotas, até 10 apostas, tarifa de até 35% | F3 | "preço mínimo de apenas R$ 15,00, com cada cota a partir de R$ 4,00" / "no mínimo 2 e no máximo 50 cotas" / "até 35%" | VERIFICADO |
+| QN-06 | Prêmio bruto de 43,79%: 35% (5), 15% (4), 10% (3), 10% (2), 15% para os concursos especiais, 15% para a 1ª faixa dos concursos de final 5 e do especial de junho | F3 | "35% (…) 5 números, 15% (…) 4 números, 10% (…) 3 números, 10% (…) 2 números e 15% acumulam (…) concursos especiais" / "15% acumulam para a 1ª faixa dos concursos da quina de final 5 e do concurso especial de junho" | VERIFICADO |
+| QN-07 | Sem acertador, o valor acumula na respectiva faixa | F3 | "os valores acumulam para o concurso seguinte, nas respectivas faixas" | VERIFICADO |
+| QN-08 | Prêmios prescrevem 90 dias após o sorteio | F3 | "Os prêmios prescrevem 90 dias após a data do sorteio." | VERIFICADO |
+| QN-09 | Quina de São João: concurso especial anual em data próxima a 24 de junho, com 65% (5), 15% (4), 10% (3), 10% (2) | F3 | "sorteio realizado anualmente em data próxima ao dia 24 de junho" / "1.ª faixa - 65% (…) 2.ª faixa - 15% (…) 3.ª faixa - 10% (…) 4.ª faixa - 10%" | VERIFICADO |
+| QN-10 | Dias e horários fixos de sorteio | F3 | a página diz "de segunda a sexta-feira, a partir das 21h, e aos domingos, a partir das 11h" | **BLOQUEADO** (X2: sem tabela de dias) |
+
+### 15.5 Lotomania (8 verificados, 3 bloqueados)
+
+| factId | Fato | Fonte | Trecho conferido | Status |
+|---|---|---|---|---|
+| LM-01 | Marque 50 números. O sorteio é de 20 números, com bolas de 00 a 99 | F4, F5 | "marque 50 números no volante" / "Para o sorteio dos 20 números da Lotomania é utilizado 1 globo, carregado com bolas numeradas de 00 a 99" | VERIFICADO |
+| LM-02 | Preço único da aposta: R$ 3,00 | F4 | "O preço da aposta é único e custa apenas R$ 3,00." | VERIFICADO |
+| LM-03 | Faixas: 20, 19, 18, 17, 16, 15 e 0 (nenhum) acertos | F4 | "concorra a prêmios para acertos de 20, 19, 18, 17, 16, 15 ou nenhum número" | VERIFICADO |
+| LM-04 | Teimosinha: 2, 3, 4, 6, 8, 9 ou 12 concursos | F4 | "por 2, 3, 4, 6, 8, 9 ou 12 concursos consecutivos" | VERIFICADO |
+| LM-05 | Aposta-espelho: nova aposta com os outros 50 números não marcados | F4 | "Aposta-Espelho : efetue uma nova aposta com o sistema selecionando os outros 50 números não registrados no jogo original" | VERIFICADO |
+| LM-06 | Prêmio bruto de 43,79%: 45% (20), 16% (19), 10% (18), 7% (17), 7% (16), 7% (15), 8% (0 acertos) | F4 | "45% (…) 20 números (…) 16% (…) 19 (…) 10% (…) 18 (…) 7% (…) 17 (…) 7% (…) 16 (…) 7% (…) 15 (…) 8% entre os acertadores de nenhum dos 20 números" | VERIFICADO |
+| LM-07 | Sem ganhador na faixa de 0 acertos, o prêmio acumula na 1ª faixa (20 acertos); nas demais, acumula na própria faixa | F4 | "Não existindo aposta premiada na 7ª faixa (0 acerto), o prêmio acumula (…) na 1ª faixa de premiação (20 acertos). Nas demais faixas, o prêmio acumula na respectiva faixa" | VERIFICADO |
+| LM-08 | Probabilidades oficiais: 1/11.372.635 (20 e 0 acertos), 1/352.551 (19), 1/24.235 (18), 1/2.776 (17), 1/472 (16), 1/112 (15) | F4 | tabela "Probabilidade": "20 números 1/11.372.635 (…) 15 números 1/112 / 00 números 1/11.372.635" | VERIFICADO |
+| LM-09 | Prazo de prescrição | F4 | não consta na página da Lotomania (os 90 dias estão só nas páginas das outras modalidades) | **BLOQUEADO** |
+| LM-10 | Bolão da Lotomania (cotas, mínimos, tarifa) | F4 | não consta na página | **BLOQUEADO** |
+| LM-11 | Dias e horários fixos de sorteio | F4 | a página diz "segundas, quartas e sextas-feiras, a partir das 21h" | **BLOQUEADO** (X2) |
+
+### 15.6 Resumo e divergências encontradas
+
+- **Totais:**
+  - Mega-Sena: 11 verificados / 2 bloqueados;
+  - Lotofácil: 10 / 1;
+  - Quina: 9 / 1;
+  - Lotomania: 8 / 3;
+  - **total: 38 verificados / 7 bloqueados**.
+- **Coerência com `rules.ts`:** preços (600/350/300/300 centavos), universos, quantidades e faixas das 4 modalidades **batem** com os textos oficiais.
+- **Correções ao docs/19 §2.4:**
+  - Mega da Virada: a data "31/dez" **não** consta (MS-12 bloqueado). O "não acumula" corresponde ao critério de rateio para a faixa seguinte (MS-10).
+  - Lotofácil: os valores fixos das faixas de 11/12/13 acertos **foram verificados** (LF-06) e deixam de estar bloqueados. Os percentuais dos concursos de final 0 (72/13/15) não constavam no docs/19.
+  - Lotomania: os percentuais de rateio, antes bloqueados, **foram verificados** (LM-06). Prescrição e Bolão da Lotomania **não constam** na página (LM-09, LM-10).
+- **Dias de sorteio:** as páginas trazem dias fixos, mas a API real já mostrou outros dias na Mega. Pela X2, nenhuma tabela de dias é publicada, só o bloco dinâmico do snapshot.
+- **Validade:** os fatos valem para a data de leitura. Reverificar antes de cada publicação editorial e sempre que `rules.ts` mudar.
