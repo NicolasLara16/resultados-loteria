@@ -38,14 +38,47 @@ afterEach(() => {
 });
 
 describe('sitemap — filtro D35 (docs/12 §5.4)', () => {
-  it('SEM dados: só as páginas fixas; nenhuma página da modalidade vazia', async () => {
+  it('SEM dados: só as páginas fixas + editoriais publicadas (D65); nenhuma página de DADOS vazia', async () => {
     // DATA_DIR vazio (sem snapshot): getLatest/allContests → unavailable/[].
+    // 4C/E: as páginas EDITORIAIS não dependem do snapshot (D65) e entram
+    // normalmente (menos as 3 do HOLD); as de DADOS continuam de fora (D35).
     process.env.DATA_DIR = dir!;
     const entradas = await sitemap();
     const urls = entradas.map((e) => e.url);
-    expect(urls).toEqual(['/', '/sobre', '/politica-de-privacidade', '/termos-de-uso', '/contato']);
-    // A asserção explícita do D35: nada de hub/conferir/histórico/concurso.
-    expect(urls.some((u) => u.includes('/mega-sena'))).toBe(false);
+    expect(urls).toEqual([
+      '/',
+      '/sobre',
+      '/politica-de-privacidade',
+      '/termos-de-uso',
+      '/contato',
+      '/mega-sena/como-jogar',
+      '/mega-sena/como-conferir',
+      '/mega-sena/regras-e-premiacao',
+      '/mega-sena/perguntas-frequentes',
+      '/lotofacil/como-jogar',
+      '/lotofacil/como-conferir',
+      '/lotofacil/regras-e-premiacao',
+      '/lotofacil/calendario-de-sorteios',
+      '/lotofacil/perguntas-frequentes',
+      '/quina/como-jogar',
+      '/quina/regras-e-premiacao',
+      '/quina/calendario-de-sorteios',
+      '/quina/perguntas-frequentes',
+      '/lotomania/como-jogar',
+      '/lotomania/como-conferir',
+      '/lotomania/regras-e-premiacao',
+      '/lotomania/calendario-de-sorteios',
+      '/lotomania/perguntas-frequentes',
+    ]);
+    // A asserção explícita do D35: nada de hub/conferir/histórico/concurso
+    // (páginas de DADOS) — mesmo com a modalidade listada:
+    for (const sufixo of ['', '/conferir', '/historico', '/concurso/3084']) {
+      expect(urls).not.toContain(`/mega-sena${sufixo}`);
+      expect(urls).not.toContain(`/lotomania${sufixo}`);
+    }
+    // E as 2 rotas do HOLD (Mega calendário + Quina como-conferir) ficam fora:
+    expect(urls).not.toContain('/mega-sena/calendario-de-sorteios');
+    expect(urls).not.toContain('/quina/como-conferir');
   });
 
   it('COM dados reais: hub, conferir, histórico e TODOS os concursos entram', async () => {

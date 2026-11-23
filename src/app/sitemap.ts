@@ -2,6 +2,7 @@ import type { MetadataRoute } from 'next';
 
 import { listEnabled } from '@/lotteries/core/registry';
 import { getDrawService } from '@/lib/ui/draw-service';
+import { editorialSitemapPaths } from '@/components/lottery/editorial-registry';
 import { siteUrl } from '@/lib/site-url';
 
 export const revalidate = 3600; // D24
@@ -57,5 +58,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     }
   }
 
-  return [...fixos, ...porModalidade.map((e) => ({ ...e, lastModified: e.lastModified ?? agora }))];
+  const editoriais: MetadataRoute.Sitemap = editorialSitemapPaths().map((path) => ({
+    url: `${BASE_URL}${path}`,
+    changeFrequency: 'monthly',
+    priority: 0.5,
+  }));
+
+  return [
+    ...fixos,
+    ...porModalidade.map((e) => ({ ...e, lastModified: e.lastModified ?? agora })),
+    ...editoriais,
+  ];
 }

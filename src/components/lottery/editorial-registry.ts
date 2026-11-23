@@ -19,7 +19,9 @@
 
 import {
   EDITORIAL_PAGES,
+  EditorialSchema,
   evaluatePublication,
+  type Editorial,
   type EditorialPage,
   type PageReport,
 } from '@/lotteries/core/editorial';
@@ -92,6 +94,19 @@ function reportsById(): Map<string, PageReport> {
 
 const REPORTS = reportsById();
 
+/** Parsed copy per modalidade (EditorialSchema) for rendering in the pages. */
+const PARSED_COPY: Map<string, Editorial> = new Map(
+  COPY.flatMap(({ lottery, editorial }) => {
+    const parsed = EditorialSchema.safeParse(editorial);
+    return parsed.success ? [[lottery, parsed.data]] : [];
+  }),
+);
+
+/** Parsed and validated copy of the modality (or undefined if the schema fails). */
+export function editorialCopy(lottery: string): Editorial | undefined {
+  return PARSED_COPY.get(lottery);
+}
+
 export interface EditorialPageState {
   lottery: string;
   page: EditorialPage;
@@ -153,12 +168,14 @@ export function editorialRoute(slug: string, page: EditorialPage): string {
   return `/${slug}/${page}`;
 }
 
-/** Todas as rotas editoriais publicadas (D65 + HOLD) para o SITEMAP. */
+/** Todas as rotas editoriais publicadas (D65 + HOLD) para o SITEMAP.
+ *  Só as 5 rotas NOVAS: hub e concurso são páginas de DADOS (D35 — entram
+ *  pelo filtro de concursos existentes; o HOLD delas controla apenas o
+ *  bloco anti-thin renderizado, não o sitemap). */
 export function editorialSitemapPaths(): string[] {
   const out: string[] = [];
   for (const mod of listEnabled()) {
-    for (const page of EDITORIAL_PAGES) {
-      if (page === 'concurso') continue; // concursos entram pela rota por número
+    for (const page of EDITORIAL_NOVAS) {
       if (isEditorialPublished(mod.id, page)) {
         out.push(editorialRoute(mod.slug, page));
       }

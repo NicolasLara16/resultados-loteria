@@ -21,6 +21,9 @@ import { JsonLd } from '@/lib/seo/json-ld';
 import { collectionPageJsonLd } from '@/lib/seo/jsonld';
 import { hubMetadata, unavailableMetadata } from '@/lib/seo/metadata';
 import { getSiteUrl, SITE_NAME } from '@/lib/seo/site';
+import { ModalitySubnav } from '@/components/lottery/ModalitySubnav';
+import { editorialCopy, isEditorialPublished } from '@/components/lottery/editorial-registry';
+import { renderizarPagina } from '@/components/lottery/editorial-render';
 
 export const revalidate = 60; // docs/17 §2.5 (era 120, D24)
 
@@ -74,6 +77,13 @@ export default async function LoteriaPage({ params }: PageProps) {
   // SITE_URL (o JSON-LD exige URL absoluta). E2E/dev não emite nada.
   const base = getSiteUrl();
   const seo = comDado ? hubMetadata(lottery, estado.data) : null;
+
+  // 4C/E: bloco anti-thin do hub (D65 + HOLD — Mega hub está em correção V2).
+  const editorial = comDado ? editorialCopy(lottery.id) : undefined;
+  const editorialSecoes =
+    editorial !== null && editorial !== undefined && isEditorialPublished(lottery.id, 'hub')
+      ? renderizarPagina(editorial, 'hub', lottery.rules!)
+      : null;
 
   return (
     <Container className="py-8 sm:py-12">
@@ -184,6 +194,46 @@ export default async function LoteriaPage({ params }: PageProps) {
               <Button href={`/${lottery.slug}/conferir`}>Conferir apostas da {lottery.name}</Button>
             </div>
           </Card>
+
+          {/* 4C/E (docs/19 §2.3 item 1): BLOCO ANTI-THIN do hub — resumo
+              editorial derivado da copy 4B (published via D65; HOLD retira o
+              bloco, nunca o dado). Contagem de palavras gateada no E2E. */}
+          {editorialSecoes !== null &&
+            editorialSecoes.secoes.map((secao, si) => (
+              <article key={si} className="mt-8 max-w-3xl">
+                <h2 className="text-lg font-semibold">{secao.titulo}</h2>
+                <div className="mt-2 space-y-3">
+                  {secao.blocos.map((bloco, bi) => {
+                    if (bloco.tipo === 'paragrafo') {
+                      return (
+                        <p key={bi} className="text-sm leading-relaxed text-text">
+                          {bloco.texto}
+                        </p>
+                      );
+                    }
+                    if (bloco.tipo === 'lista') {
+                      return (
+                        <ul key={bi} className="list-disc space-y-1 pl-5 text-sm text-text">
+                          {(bloco.itens ?? []).map((item, ii) => (
+                            <li key={ii}>{item}</li>
+                          ))}
+                        </ul>
+                      );
+                    }
+                    return null;
+                  })}
+                </div>
+              </article>
+            ))}
+
+          <div className="mt-8 border-t border-border pt-6">
+            {/* 4C/E: navegação dos pilares da modalidade (CTA conferidor = <a href>, D21). */}
+            <ModalitySubnav
+              slug={lottery.slug}
+              name={lottery.name}
+              activePath={`/${lottery.slug}`}
+            />
+          </div>
         </>
       )}
 

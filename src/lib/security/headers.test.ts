@@ -21,6 +21,12 @@ describe('classifyRoute (D21)', () => {
     ['/mega-sena', 'informativo'],
     ['/mega-sena/concurso/3084', 'informativo'],
     ['/mega-sena/historico/pagina/2', 'informativo'],
+    // 4C/E (docs/19 §2.2 nota D21): `/[slug]/como-conferir` NÃO casa com
+    // FERRAMENTAS_RE — permanece informativo (editórial, indexável).
+    ['/mega-sena/como-conferir', 'informativo'],
+    ['/lotomania/como-conferir', 'informativo'],
+    ['/mega-sena/como-jogar', 'informativo'],
+    ['/quina/perguntas-frequentes', 'informativo'],
     ['/sobre', 'informativo'],
     ['/conferir-algo', 'informativo'],
     ['/a/b/conferir', 'informativo'],

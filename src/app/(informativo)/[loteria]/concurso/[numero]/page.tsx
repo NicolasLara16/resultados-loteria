@@ -19,6 +19,9 @@ import { JsonLd } from '@/lib/seo/json-ld';
 import { breadcrumbJsonLd, webPageJsonLd } from '@/lib/seo/jsonld';
 import { contestMetadata, unavailableMetadata } from '@/lib/seo/metadata';
 import { absoluteUrl, getSiteUrl, SITE_NAME } from '@/lib/seo/site';
+import { ModalitySubnav } from '@/components/lottery/ModalitySubnav';
+import { editorialCopy, isEditorialPublished } from '@/components/lottery/editorial-registry';
+import { renderizarPagina } from '@/components/lottery/editorial-render';
 
 export const revalidate = 600; // D24 (concurso pode mudar de parcial → completo)
 export const dynamicParams = true;
@@ -77,6 +80,12 @@ export default async function ConcursoPage({ params }: PageProps) {
   const base = getSiteUrl();
   const comDado = estado.state === 'ok' || estado.state === 'stale';
   const seo = comDado ? contestMetadata(lottery, estado.data) : null;
+  // 4C/E: bloco contextual do concurso (D65; copy do concurso é publicada).
+  const editorial = seo !== null ? editorialCopy(lottery.id) : undefined;
+  const editorialSecoes =
+    editorial !== undefined && isEditorialPublished(lottery.id, 'concurso')
+      ? renderizarPagina(editorial, 'concurso', lottery.rules!)
+      : null;
   const nosJsonLd =
     base === '' || seo === null
       ? null
@@ -201,6 +210,35 @@ export default async function ConcursoPage({ params }: PageProps) {
 
           <div className="mt-4">
             <FallbackWarning source={estado.data.source} />
+          </div>
+
+          {/* 4C/E (docs/19 §2.3 item 2): bloco contextual da modalidade nos
+              concursos (published via D65; ~120–180 palavras da copy 4B). */}
+          {seo !== null && editorialSecoes !== null && editorialSecoes.secoes[0] && (
+            <article className="mt-8 max-w-3xl">
+              <h2 className="text-lg font-semibold">{editorialSecoes.secoes[0].titulo}</h2>
+              <div className="mt-2 space-y-3">
+                {editorialSecoes.secoes[0].blocos
+                  .filter((b) => b.tipo === 'paragrafo')
+                  .slice(0, 3)
+                  .map((b, bi) =>
+                    b.tipo === 'paragrafo' ? (
+                      <p key={bi} className="text-sm leading-relaxed text-text">
+                        {b.texto}
+                      </p>
+                    ) : null,
+                  )}
+              </div>
+            </article>
+          )}
+
+          {/* 4C/E: navegação dos pilares da modalidade (CTA conferidor = <a href>, D21). */}
+          <div className="mt-8 border-t border-border pt-6">
+            <ModalitySubnav
+              slug={lottery.slug}
+              name={lottery.name}
+              activePath={`/${lottery.slug}/concurso/${contest}`}
+            />
           </div>
 
           {/* D21: cruza root layout — recarga completa obrigatória, nunca next/link. */}

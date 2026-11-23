@@ -108,22 +108,23 @@ describe('rotas canônicas das páginas editoriais (docs/19 §2.2)', () => {
     expect(editorialRoute('quina', 'concurso')).toBe('/quina/concurso');
   });
 
-  it('sitemapPaths: TODAS as publicadas (p. 6 não-concurso), sem as 3 do HOLD', () => {
+  it('sitemapPaths: só as 5 rotas NOVAS publicadas; hub/concurso ficam no filtro D35 de dados', () => {
     const paths = editorialSitemapPaths();
-    // 7 páginas × 4 modalidades, menos os concursos (rota própria por número)
-    // = 6×4 = 24, menos as 3 do HOLD (Mega hub + Mega calendário + Quina
-    // como-conferir) = 21.
-    expect(paths).toHaveLength(6 * 4 - EDITORIAL_HOLD.length);
+    // 5 rotas × 4 modalidades − 2 do HOLD (Mega calendário + Quina
+    // como-conferir) = 18. O hub/concurso NÃO entram aqui: são páginas de
+    // DADOS (D35 filtra por concursos existentes; o HOLD deles controla
+    // apenas o bloco anti-thin renderizado na página).
+    expect(paths).toHaveLength(5 * 4 - 2);
     for (const path of paths) {
+      expect(path).not.toBe('/mega-sena'); // hub = página de dados (D35)
       expect(path).not.toContain('/concurso');
     }
-    // As 3 do HOLD estão FORA do sitemap:
-    expect(paths).not.toContain('/mega-sena'); // hub do Mega em HOLD
+    // As 2 do HOLD estão FORA do sitemap:
     expect(paths).not.toContain('/mega-sena/calendario-de-sorteios');
     expect(paths).not.toContain('/quina/como-conferir');
     // E as publicadas seguem presentes:
     expect(paths).toContain('/mega-sena/como-conferir'); // HOLD da Quina não é da Mega
     expect(paths).toContain('/lotomania/como-jogar');
-    expect(paths).toContain('/quina'); // hub da Quina publicado (só o Mega está em HOLD)
+    expect(paths).toContain('/lotomania/perguntas-frequentes');
   });
 });
