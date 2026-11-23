@@ -22,7 +22,7 @@ export const lotofacilEditorial: EditorialInput = {
             {
               tipo: 'paragrafo',
               texto:
-                'Diferentemente das loterias de cartela extensa, a Lotofácil concentra suas apostas em um quadro compacto de {{regra:universo-min}} a {{regra:universo-max}}. O jogador assinala de {{fato:LF-01.min}} a {{fato:LF-01.max}} marcações no volante, pagando {{regra:preco}} pela aposta unitária de {{fato:LF-02.dezenas}} números segundo verificação de {{regra:preco-desde}}.',
+                'Diferentemente das loterias de cartela extensa, a Lotofácil concentra suas apostas em um quadro compacto de {{regra:universo-min}} a {{regra:universo-max}}. O jogador assinala de {{fato:LF-01.min}} a {{fato:LF-01.max}} marcações no volante, pagando {{regra:preco}} pela aposta unitária de {{fato:LF-02.dezenas}} números, conforme valor verificado em {{regra:preco-desde}}.',
               fatos: ['LF-01', 'LF-02'],
             },
             {

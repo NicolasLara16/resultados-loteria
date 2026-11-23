@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { winCounts } from '../combinatorics';
 import {
   EDITORIAL_PAGES,
   FAQ_RULES,
@@ -101,6 +102,75 @@ describe('Etapa 4B: copy editorial das 4 modalidades habilitadas', () => {
       const reports = validateEditorial(editorial, rules);
       for (const r of reports) {
         expect(r.factIds.length, `${r.lottery}/${r.page} sem factIds`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('V2-M1: exemplo combinatório da Quina (aposta de 6 dezenas) bate exatamente com winCounts', () => {
+    const quinaTiers = [5, 4, 3, 2];
+    expect(winCounts(6, 5, 5, quinaTiers)).toEqual([
+      { hits: 5, count: 1 },
+      { hits: 4, count: 5 },
+      { hits: 3, count: 0 },
+      { hits: 2, count: 0 },
+    ]);
+    expect(winCounts(6, 4, 5, quinaTiers)).toEqual([
+      { hits: 5, count: 0 },
+      { hits: 4, count: 2 },
+      { hits: 3, count: 4 },
+      { hits: 2, count: 0 },
+    ]);
+    expect(winCounts(6, 3, 5, quinaTiers)).toEqual([
+      { hits: 5, count: 0 },
+      { hits: 4, count: 0 },
+      { hits: 3, count: 3 },
+      { hits: 2, count: 3 },
+    ]);
+
+    const quinaComoConferir = evaluatePublication(ENTRIES).find(
+      (r) => r.lottery === 'quina' && r.page === 'como-conferir',
+    )!.text;
+    expect(quinaComoConferir).toContain('uma Quina e mais cinco Quadras');
+    expect(quinaComoConferir).toContain('duas Quadras e quatro combinações premiadas de Terno');
+    expect(quinaComoConferir).toContain('três Ternos somados a três Duques');
+
+    // Guarda equivalente na Mega-Sena (aposta de 7 dezenas)
+    expect(winCounts(7, 6, 6, [6, 5, 4])).toEqual([
+      { hits: 6, count: 1 },
+      { hits: 5, count: 6 },
+      { hits: 4, count: 0 },
+    ]);
+    expect(winCounts(7, 5, 6, [6, 5, 4])).toEqual([
+      { hits: 6, count: 0 },
+      { hits: 5, count: 2 },
+      { hits: 4, count: 5 },
+    ]);
+  });
+
+  it('V2-M2 e D7: MS-07 segue literal sem atribuir 15% à Virada e {{regra:preco-desde}} declara verificação', () => {
+    const reports = evaluatePublication(ENTRIES);
+    const msHub = reports.find((r) => r.lottery === 'megasena' && r.page === 'hub')!.text;
+    const msCal = reports.find(
+      (r) => r.lottery === 'megasena' && r.page === 'calendario-de-sorteios',
+    )!.text;
+    expect(msHub).toContain('último concurso especial da modalidade');
+    expect(msCal).toContain('último concurso especial da modalidade');
+    expect(msCal).not.toContain('reunindo também os 15%');
+
+    for (const { editorial, rules } of ENTRIES) {
+      for (const page of EDITORIAL_PAGES) {
+        const content = editorial.paginas[page]!;
+        if (!('secoes' in content)) continue;
+        for (const secao of content.secoes) {
+          for (const bloco of secao.blocos) {
+            if (bloco.tipo === 'paragrafo' && bloco.texto.includes('{{regra:preco-desde}}')) {
+              expect(
+                bloco.texto.toLowerCase(),
+                `${rules.id}/${page} preco-desde sem "verific"`,
+              ).toContain('verific');
+            }
+          }
+        }
       }
     }
   });

@@ -22,7 +22,7 @@ export const quinaEditorial: EditorialInput = {
             {
               tipo: 'paragrafo',
               texto:
-                'Com um quadro amplo de {{regra:universo-min}} a {{regra:universo-max}}, a Quina convida o participante a escolher entre {{fato:QN-01.min}} e {{fato:QN-01.max}} prognósticos por cartão. A entrada básica custa {{regra:preco}} para {{fato:QN-02.dezenas}} números selecionados, conforme preço confirmado pela CAIXA em {{regra:preco-desde}}.',
+                'Com um quadro amplo de {{regra:universo-min}} a {{regra:universo-max}}, a Quina convida o participante a escolher entre {{fato:QN-01.min}} e {{fato:QN-01.max}} prognósticos por cartão. A entrada básica custa {{regra:preco}} para {{fato:QN-02.dezenas}} números selecionados, conforme preço oficial verificado em {{regra:preco-desde}} na página da CAIXA.',
               fatos: ['QN-01', 'QN-02'],
             },
             {
@@ -97,7 +97,7 @@ export const quinaEditorial: EditorialInput = {
             {
               tipo: 'paragrafo',
               texto:
-                'O jogo padrão exige a marcação de {{fato:QN-02.dezenas}} números ao preço de {{regra:preco}}, valor conferido oficialmente em {{regra:preco-desde}}. É permitido ampliar o palpite até {{fato:QN-01.max}} dezenas no mesmo volante, convertendo o bilhete em uma aposta combinada cujo custo acompanha exatamente a quantidade de quinas simples formadas.',
+                'O jogo padrão exige a marcação de {{fato:QN-02.dezenas}} números ao preço de {{regra:preco}}, valor verificado na página da CAIXA em {{regra:preco-desde}}. É permitido ampliar o palpite até {{fato:QN-01.max}} dezenas no mesmo volante, convertendo o bilhete em uma aposta combinada cujo custo acompanha exatamente a quantidade de quinas simples formadas.',
               fatos: ['QN-01', 'QN-02'],
             },
           ],
@@ -195,7 +195,7 @@ export const quinaEditorial: EditorialInput = {
             {
               tipo: 'paragrafo',
               texto:
-                'Em volantes com seis até {{fato:QN-01.max}} marcações, um único acerto relevante desdobra-se em várias premiações simultâneas nas faixas inferiores. Por exemplo, acertar os cinco números sorteados dentro de uma aposta de seis dezenas garante uma Quina e mais cinco Quadras; já acertar quatro números nesse mesmo bilhete rende uma Quadra e quatro combinações premiadas de Terno; e acertar três números gera um Terno somado a três Duques.',
+                'Em volantes com seis até {{fato:QN-01.max}} marcações, um único acerto relevante desdobra-se em várias premiações simultâneas nas faixas contempladas. Por exemplo, acertar os cinco números sorteados dentro de uma aposta de seis dezenas garante uma Quina e mais cinco Quadras; já acertar quatro números nesse mesmo bilhete rende duas Quadras e quatro combinações premiadas de Terno; e acertar três números gera três Ternos somados a três Duques.',
               fatos: ['QN-01', 'QN-03'],
             },
             {

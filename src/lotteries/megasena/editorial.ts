@@ -34,7 +34,7 @@ export const megaSenaEditorial: EditorialInput = {
             {
               tipo: 'paragrafo',
               texto:
-                'Parcelas específicas da arrecadação destinada aos prêmios também formam reservas para os concursos com final zero ou cinco e para a edição anual da Mega da Virada. Este painel centraliza o último resultado oficial apurado, o histórico completo e o acesso direto ao conferidor no navegador.',
+                'Parcelas específicas do prêmio bruto também formam reservas para os concursos com final zero ou cinco e para a Sena do último concurso especial da modalidade, além das regras próprias da Mega da Virada (vendas em {{fato:MS-10.vendas}}). Este painel centraliza o último resultado oficial apurado, o histórico completo e o acesso direto ao conferidor no navegador.',
               fatos: ['MS-07', 'MS-10'],
             },
           ],
@@ -247,7 +247,7 @@ export const megaSenaEditorial: EditorialInput = {
                 'Quina (cinco acertos): fica com {{fato:MS-07.quina}} da quantia reservada à premiação para rateio proporcional entre os ganhadores.',
                 'Quadra (quatro acertos): distribui {{fato:MS-07.quadra}} entre todas as combinações que acertarem quatro dezenas.',
                 'Reserva para finais zero ou cinco: {{fato:MS-07.final05}} acumulam continuamente para reforçar a primeira faixa nesses concursos específicos.',
-                'Reserva especial anual: {{fato:MS-07.especial}} ficam reservados para compor a Sena do último concurso especial da modalidade.',
+                'Reserva especial: {{fato:MS-07.especial}} ficam reservados para compor a Sena do último concurso especial da modalidade.',
               ],
               fatos: ['MS-03', 'MS-07'],
             },
@@ -271,7 +271,7 @@ export const megaSenaEditorial: EditorialInput = {
             {
               tipo: 'paragrafo',
               texto:
-                'Na Mega da Virada, cujas vendas ocorrem durante os meses de {{fato:MS-10.vendas}}, a regra de rateio muda significativamente: {{fato:MS-10.sena}} vão para a primeira faixa, {{fato:MS-10.quina}} para a segunda e {{fato:MS-10.quadra}} para a terceira. Caso ninguém acerte os seis números, o prêmio principal é redistribuído entre os acertadores de cinco números da mesma edição, sem acumular para concursos seguintes. A CAIXA também registra o concurso especial {{fato:MS-11.nome}}, com regras próprias divulgadas em seu regulamento oficial.',
+                'Na Mega da Virada, cujas vendas ocorrem durante os meses de {{fato:MS-10.vendas}}, a regra de rateio muda significativamente: {{fato:MS-10.sena}} vão para a primeira faixa, {{fato:MS-10.quina}} para a segunda e {{fato:MS-10.quadra}} para a terceira. Caso ninguém acerte os seis números, o prêmio principal é redistribuído entre os acertadores de cinco números da mesma edição, sem acumular para concursos seguintes. A CAIXA também registra o concurso comemorativo {{fato:MS-11.nome}}, com regras próprias divulgadas em seu regulamento oficial.',
               fatos: ['MS-10', 'MS-11'],
             },
           ],
@@ -336,7 +336,7 @@ export const megaSenaEditorial: EditorialInput = {
             {
               tipo: 'paragrafo',
               texto:
-                'A captação exclusiva da Mega da Virada acontece nos meses de {{fato:MS-10.vendas}}, reunindo também os {{fato:MS-07.especial}} acumulados ao longo do ano para a Sena especial. A CAIXA informa com antecedência o número do concurso e o cronograma oficial da edição especial, bem como regulamentos de edições comemorativas como o {{fato:MS-11.nome}}. Quem quiser manter seus números ativos em sequência pode optar pela Teimosinha de {{fato:MS-04.opcoes}} concursos e lembrar do prazo legal de {{fato:MS-09.prazo}} para resgate de prêmios contemplados.',
+                'A captação da Mega da Virada ocorre nos meses de {{fato:MS-10.vendas}}, com rateio específico entre Sena, Quina e Quadra. Já pela divisão do prêmio bruto regular, {{fato:MS-07.especial}} ficam reservados para compor a Sena do último concurso especial da modalidade. A CAIXA divulga com antecedência o número do concurso especial correspondente e também disponibiliza na página oficial as normas do concurso comemorativo {{fato:MS-11.nome}}. Quem acompanha vários sorteios em sequência pode optar pela Teimosinha de {{fato:MS-04.opcoes}} concursos e lembrar do prazo legal de {{fato:MS-09.prazo}} para resgate de prêmios contemplados.',
               fatos: ['MS-04', 'MS-07', 'MS-09', 'MS-10', 'MS-11'],
             },
             {

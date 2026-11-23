@@ -22,7 +22,7 @@ export const lotomaniaEditorial: EditorialInput = {
             {
               tipo: 'paragrafo',
               texto:
-                'A Lotomania utiliza uma matriz centesimal numerada de {{regra:universo-min}} até {{regra:universo-max}}, na qual cada aposta fixa exige exatamente {{fato:LM-01.marcados}} dezenas marcadas pelo valor único de {{regra:preco}}, confirmado em {{regra:preco-desde}}. Durante a extração, o globo sorteia {{fato:LM-01.sorteados}} bolas dentre todas as cem disponíveis.',
+                'A Lotomania utiliza uma matriz centesimal numerada de {{regra:universo-min}} até {{regra:universo-max}}, na qual cada aposta fixa exige exatamente {{fato:LM-01.marcados}} dezenas marcadas pelo valor único de {{regra:preco}}, verificado na página oficial em {{regra:preco-desde}}. Durante a extração, o globo sorteia {{fato:LM-01.sorteados}} bolas dentre todas as cem disponíveis.',
               fatos: ['LM-01', 'LM-02'],
             },
             {
