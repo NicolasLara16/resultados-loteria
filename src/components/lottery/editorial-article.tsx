@@ -51,7 +51,10 @@ export async function EditorialArticle({ slug, page }: EditorialArticleProps) {
   // Calendário é híbrido (docs/19 §2.3 item 6): dinâmico REAL do snapshot.
   const dinamico = page === 'calendario-de-sorteios' ? await carregarDinamico(lottery.id) : null;
   const faq = page === 'perguntas-frequentes' ? renderizarFaq(editorial, rules) : null;
-  const dados = renderizarPagina(editorial, page, rules);
+  const dados =
+    faq !== null
+      ? { titulo: faq.titulo, descricao: faq.descricao, secoes: [], palavras: 0, minimo: 0 }
+      : renderizarPagina(editorial, page, rules);
 
   const jsonLd =
     base === ''
