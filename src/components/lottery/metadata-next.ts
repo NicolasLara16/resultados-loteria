@@ -22,7 +22,9 @@ export function toNextRobots(directive: RobotsDirective): Metadata['robots'] {
   return { index: false, follow: true };
 }
 
-export function toNextMetadata(pm: PageMetadata): Metadata {
+export type ParentOgImages = NonNullable<Metadata['openGraph']>['images'];
+
+export function toNextMetadata(pm: PageMetadata, images?: ParentOgImages): Metadata {
   const robots = toNextRobots(pm.robots);
   return {
     title: pm.title,
@@ -36,6 +38,7 @@ export function toNextMetadata(pm: PageMetadata): Metadata {
       siteName: pm.openGraph.siteName,
       locale: pm.openGraph.locale,
       type: 'website',
+      ...(images !== undefined ? { images } : {}),
     },
     twitter: {
       card: pm.twitter.card,

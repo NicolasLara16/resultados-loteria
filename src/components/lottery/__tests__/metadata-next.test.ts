@@ -80,4 +80,15 @@ describe('toNextMetadata (composição com builders reais)', () => {
     const pm = contestMetadata({ name: 'Quina', slug: 'quina' }, FIXTURE_DRAW);
     expect(pm.canonical).toBe('/quina/concurso/3000');
   });
+
+  it('preserva imagens herdadas do segmento pai quando passadas a toNextMetadata (D60)', () => {
+    const pm = contestMetadata({ name: 'Mega-Sena', slug: 'mega-sena' }, FIXTURE_DRAW, {
+      siteUrl: 'https://portal.teste',
+    });
+    const herdada = [
+      { url: 'https://portal.teste/mega-sena/opengraph-image', width: 1200, height: 630 },
+    ];
+    const md = toNextMetadata(pm, herdada);
+    expect(md.openGraph?.images).toEqual(herdada);
+  });
 });

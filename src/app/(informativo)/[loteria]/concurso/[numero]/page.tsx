@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, ResolvingMetadata } from 'next';
 import { notFound } from 'next/navigation';
 
 import { Badge } from '@/components/ui/Badge';
@@ -30,7 +30,10 @@ interface PageProps {
   params: Promise<{ loteria: string; numero: string }>;
 }
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+export async function generateMetadata(
+  { params }: PageProps,
+  parent: ResolvingMetadata,
+): Promise<Metadata> {
   const { loteria, numero } = await params;
   const lottery = getLottery(loteria);
   if (!lottery || !/^[1-9][0-9]{0,5}$/.test(numero)) {
@@ -40,13 +43,17 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const estado = await getDrawService().getByNumber(lottery.id, contest);
   // Etapa D (docs/18 §1.2/§8.1): `parcial` → noindex (D28); `unavailable` →
   // 200 noindex (nunca 404); ok/stale → index com os dados REAIS do draw.
-  if (estado.state === 'unavailable') {
-    return toNextMetadata(unavailableMetadata(lottery, `/${lottery.slug}/concurso/${contest}`));
-  }
   if (estado.state === 'not-found') {
     return { title: 'Página não encontrada' };
   }
-  return toNextMetadata(contestMetadata(lottery, estado.data));
+  const images = (await parent).openGraph?.images;
+  if (estado.state === 'unavailable') {
+    return toNextMetadata(
+      unavailableMetadata(lottery, `/${lottery.slug}/concurso/${contest}`),
+      images,
+    );
+  }
+  return toNextMetadata(contestMetadata(lottery, estado.data), images);
 }
 
 export function generateStaticParams() {

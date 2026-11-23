@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, ResolvingMetadata } from 'next';
 import { notFound } from 'next/navigation';
 
 import { Container } from '@/components/layout/Container';
@@ -32,15 +32,19 @@ interface PageProps {
   params: Promise<{ loteria: string }>;
 }
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+export async function generateMetadata(
+  { params }: PageProps,
+  parent: ResolvingMetadata,
+): Promise<Metadata> {
   const { loteria } = await params;
   const lottery = getLottery(loteria);
   if (!lottery) return { title: 'Página não encontrada' };
   const estado = await getDrawService().listRange(lottery.id, 1);
+  const images = (await parent).openGraph?.images;
   // Etapa D (docs/18 §1.2/§1.5): p.1 INDEXÁVEL com o intervalo REAL da página;
   // unavailable/not-found mantêm 200 noindex (D28).
   if (estado.state === 'unavailable' || estado.state === 'not-found') {
-    return toNextMetadata(unavailableMetadata(lottery, `/${lottery.slug}/historico`));
+    return toNextMetadata(unavailableMetadata(lottery, `/${lottery.slug}/historico`), images);
   }
   const itens = estado.data.items;
   return toNextMetadata(
@@ -51,6 +55,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       firstDrawDate: itens.at(-1)?.drawDate,
       lastDrawDate: itens[0]?.drawDate,
     }),
+    images,
   );
 }
 

@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, ResolvingMetadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 
 import { Container } from '@/components/layout/Container';
@@ -18,20 +18,25 @@ interface PageProps {
   params: Promise<{ loteria: string; n: string }>;
 }
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+export async function generateMetadata(
+  { params }: PageProps,
+  parent: ResolvingMetadata,
+): Promise<Metadata> {
   const { loteria, n } = await params;
   const lottery = getLottery(loteria);
   if (!lottery || !/^[1-9][0-9]{0,3}$/.test(n)) return { title: 'Página não encontrada' };
   const page = Number(n);
   const estado = await getDrawService().listRange(lottery.id, page);
   // Etapa D (D57): p. ≥ 2 → noindex,follow (e FORA do sitemap — já é o caso).
+  if (estado.state === 'not-found') {
+    return { title: `Histórico ${lottery.name}`, robots: { index: false, follow: true } };
+  }
+  const images = (await parent).openGraph?.images;
   if (estado.state === 'unavailable') {
     return toNextMetadata(
       unavailableMetadata(lottery, `/${lottery.slug}/historico/pagina/${page}`),
+      images,
     );
-  }
-  if (estado.state === 'not-found') {
-    return { title: `Histórico ${lottery.name}`, robots: { index: false, follow: true } };
   }
   const itens = estado.data.items;
   return toNextMetadata(
@@ -42,6 +47,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       firstDrawDate: itens.at(-1)?.drawDate,
       lastDrawDate: itens[0]?.drawDate,
     }),
+    images,
   );
 }
 

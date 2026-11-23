@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, ResolvingMetadata } from 'next';
 
 import { EditorialArticle } from '@/components/lottery/editorial-article';
 import {
@@ -18,7 +18,10 @@ interface PageProps {
   params: Promise<{ loteria: string }>;
 }
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+export async function generateMetadata(
+  { params }: PageProps,
+  parent: ResolvingMetadata,
+): Promise<Metadata> {
   const { loteria } = await params;
   const lottery = getLottery(loteria);
   const editorial = lottery ? editorialCopy(lottery.id) : undefined;
@@ -27,6 +30,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
   const dados = renderizarPagina(editorial, PAGE, lottery.rules!);
   const url = absoluteUrl(editorialRoute(lottery.slug, PAGE));
+  const images = (await parent).openGraph?.images;
   return {
     title: dados.titulo,
     description: dados.descricao,
@@ -38,6 +42,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       siteName: SITE_NAME,
       locale: 'pt_BR',
       type: 'website',
+      ...(images !== undefined ? { images } : {}),
     },
     twitter: { card: 'summary_large_image', title: dados.titulo, description: dados.descricao },
   };
