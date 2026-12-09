@@ -11,6 +11,7 @@ import { PrizeTable } from '@/components/lottery/PrizeTable';
 import { StaleBanner } from '@/components/lottery/StaleBanner';
 import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
 import { UpdateStatus, resolverIndicador } from '@/components/lottery/UpdateStatus';
+import { AdSlot } from '@/components/ads/AdSlot';
 import { formatBRLFromCents, formatDateBR } from '@/components/lottery/format';
 import { toNextMetadata } from '@/components/lottery/metadata-next';
 import { getLottery, type LotteryModule } from '@/lotteries/core/registry';
@@ -84,6 +85,16 @@ export default async function LoteriaPage({ params }: PageProps) {
     editorial !== null && editorial !== undefined && isEditorialPublished(lottery.id, 'hub')
       ? renderizarPagina(editorial, 'hub', lottery.rules!)
       : null;
+
+  // 5A (docs/19 §4.1/§8.2, D66): slots INATIVOS — adsEnabled={false} na Fase
+  // 04 inteira (null → 0 nós no HTML). O modo debugLayoutPreview só liga com
+  // a env ADS_DEBUG_LAYOUT=1 em ambiente de TESTE (revisão do adm-design e
+  // E2E de CLS); produção NUNCA a define.
+  const adsDebug = process.env.ADS_DEBUG_LAYOUT === '1';
+  const debugProps = {
+    adsEnabled: false as const,
+    debugLayoutPreview: adsDebug,
+  };
 
   return (
     <Container className="py-8 sm:py-12">
@@ -234,6 +245,19 @@ export default async function LoteriaPage({ params }: PageProps) {
               activePath={`/${lottery.slug}`}
             />
           </div>
+
+          {/* 5A (docs/19 §3.3 cenário A): cota top-carousel-1 INATIVA — com
+              adsEnabled=false (Fase 04) é null (0 nós no HTML); em modo debug
+              de teste rende a reserva pontilhada para CLS/a11y no E2E. Fora
+              do fluxo de leitura (após o bloco editorial/subnav). */}
+          <div className="mt-8 flex justify-center">
+            <AdSlot
+              quotaId="top-carousel-1"
+              placement="main-carousel"
+              campaign={null}
+              {...debugProps}
+            />
+          </div>
         </>
       )}
 
@@ -248,6 +272,11 @@ export default async function LoteriaPage({ params }: PageProps) {
           </div>
         </div>
       )}
+
+      {/* 5A: laterais de debug (revisão adm-design) — hidden xl:block, fora do
+          fluxo de leitura; com adsEnabled=false + debug off é null (0 nós). */}
+      <AdSlot quotaId="left-rail-1" placement="left-rail" campaign={null} {...debugProps} />
+      <AdSlot quotaId="right-rail-1" placement="right-rail" campaign={null} {...debugProps} />
     </Container>
   );
 }
