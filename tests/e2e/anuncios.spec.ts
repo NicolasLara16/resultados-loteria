@@ -14,6 +14,11 @@ import { expect, test } from '@playwright/test';
  *    terceiros (D21). No modo B os testes do momento A são pulados (o HTML
  *    de debug, por construção, contém `data-ad-debug`).
  *
+ *    M-1 (docs/13): o preview agora exige TAMBÉM `ADS_DEBUG_E2E_BUILD=1`
+ *    no build E2E e no runtime (`ADS_DEBUG_LAYOUT=1 ADS_DEBUG_E2E_BUILD=1
+ *    npm run build`); o deploy real nunca define a segunda env. O runner
+ *    repassa a chave ao servidor standalone (`playwright.config.ts`).
+ *
  * Por que dois builds: o modo debug é lido em `process.env` no servidor e o
  * hub é ISR — o HTML pré-renderizado no build leva a env do build. Dois
  * runs com builds distintos evitam contaminar o cache ISR compartilhado

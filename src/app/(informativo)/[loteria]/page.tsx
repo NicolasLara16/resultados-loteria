@@ -12,6 +12,7 @@ import { StaleBanner } from '@/components/lottery/StaleBanner';
 import { UnavailableNotice } from '@/components/lottery/UnavailableNotice';
 import { UpdateStatus, resolverIndicador } from '@/components/lottery/UpdateStatus';
 import { AdSlot } from '@/components/ads/AdSlot';
+import { debugLayoutPreviewEnabled } from '@/components/ads/debug-preview';
 import { formatBRLFromCents, formatDateBR } from '@/components/lottery/format';
 import { toNextMetadata } from '@/components/lottery/metadata-next';
 import { getLottery, type LotteryModule } from '@/lotteries/core/registry';
@@ -88,12 +89,13 @@ export default async function LoteriaPage({ params }: PageProps) {
 
   // 5A (docs/19 §4.1/§8.2, D66): slots INATIVOS — adsEnabled={false} na Fase
   // 04 inteira (null → 0 nós no HTML). O modo debugLayoutPreview só liga com
-  // a env ADS_DEBUG_LAYOUT=1 em ambiente de TESTE (revisão do adm-design e
-  // E2E de CLS); produção NUNCA a define.
-  const adsDebug = process.env.ADS_DEBUG_LAYOUT === '1';
+  // as DUAS envs de teste (ADS_DEBUG_LAYOUT=1 E ADS_DEBUG_E2E_BUILD=1) —
+  // guarda do M-1 (docs/13): produção real nunca define a segunda, então o
+  // preview fica desligado mesmo se ADS_DEBUG_LAYOUT vazar; o build E2E do
+  // momento B define as duas e continua funcionando.
   const debugProps = {
     adsEnabled: false as const,
-    debugLayoutPreview: adsDebug,
+    debugLayoutPreview: debugLayoutPreviewEnabled(),
   };
 
   return (

@@ -53,7 +53,13 @@ export default defineConfig({
       SITE_URL: process.env.SITE_URL,
       // 5A: modo debugLayoutPreview (restrito a teste) repassado ao servidor —
       // em produção a env não existe; undefined aqui = comportamento D66.
+      // M-1 (docs/13): o preview agora exige TAMBÉM ADS_DEBUG_E2E_BUILD=1
+      // (segunda chave, só de infra de teste — o deploy nunca a define). O
+      // runner deriva do ADS_DEBUG_LAYOUT do momento B e o operador pode
+      // sobrescrever.
       ADS_DEBUG_LAYOUT: process.env.ADS_DEBUG_LAYOUT ?? '',
+      ADS_DEBUG_E2E_BUILD:
+        process.env.ADS_DEBUG_E2E_BUILD ?? (process.env.ADS_DEBUG_LAYOUT === '1' ? '1' : ''),
       // Caminho ABSOLUTO: o standalone não troca de cwd, mas evita qualquer
       // ambiguidade de resolução relativa entre build e runtime (B1).
       DATA_DIR: join(process.cwd(), '.data-e2e'),
