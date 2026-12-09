@@ -8,9 +8,43 @@ export type RouteClass = 'informativo' | 'ferramentas' | 'api';
 /** `/conferir` e `/<loteria>/conferir` (com ou sem barra final) são ferramentas. */
 const FERRAMENTAS_RE = /^\/(?:[a-z0-9-]+\/)?conferir\/?$/;
 
+/**
+ * Normalização CONSERVADORA do pathname para a classificação usada pelo
+ * rate limit (fecho M-2, reauditoria docs/13): `/Conferir`, `/API/`,
+ * barras duplicadas, barra final e segmentos percent-encodados
+ * (`%63onferir`, `%2e`) NÃO podem escapar da classe cara por caixa/encoding.
+ * - `decodeURIComponent` por URL inteira com try/catch: falha de decodificação
+ *   (obfuscação) → `null` = o chamador trata como MAIS restritivo
+ *   (ferramentas);
+ * - lowercase; colapsa barras duplicadas; remove barra final (menos a raiz);
+ * - segmentos de traversal (`..`/`.` após decodificar) → `null` (restritivo).
+ *
+ * Puro; o `classifyRoute` consome. Rotas informativas legítimas NÃO mudam
+ * (tabela em headers.test.ts: `como-conferir`, `conferir-algo` etc.).
+ */
+export function normalizePathname(raw: string): string | null {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return null; // encoding inválido = obfuscação: mais restritivo
+  }
+  const lower = decoded.toLowerCase();
+  const segments = lower.split('/').filter((s) => s.length > 0);
+  if (segments.includes('..') || segments.includes('.')) {
+    return null; // traversal: mais restritivo
+  }
+  const path = `/${segments.join('/')}`;
+  return path === '/' ? '/' : path;
+}
+
 export function classifyRoute(pathname: string): RouteClass {
-  if (pathname === '/api' || pathname.startsWith('/api/')) return 'api';
-  if (FERRAMENTAS_RE.test(pathname)) return 'ferramentas';
+  const path = normalizePathname(pathname);
+  if (path === null) {
+    return 'ferramentas'; // obfuscação/traversal: classe MAIS restritiva
+  }
+  if (path === '/api' || path.startsWith('/api/')) return 'api';
+  if (FERRAMENTAS_RE.test(path)) return 'ferramentas';
   return 'informativo';
 }
 

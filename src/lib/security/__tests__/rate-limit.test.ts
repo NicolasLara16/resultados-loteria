@@ -17,6 +17,7 @@ import {
   clientIdentifier,
   isRateLimitedRoute,
   limitFor,
+  rateLimitedResponse,
   rateLimitConfigFromEnv,
   type RateLimitConfig,
 } from '../rate-limit';
@@ -132,14 +133,77 @@ describe('FixedWindowRateLimiter — limite, janela e 429', () => {
 
   it('LIMPEZA: mapa não cresce indefinidamente (varredura descarta expiradas)', () => {
     const limiter = new FixedWindowRateLimiter(500); // teto baixo para o teste
-    // 800 identificadores distintos no MESMO instante: passa do teto...
+    // 800 identificadores distintos no MESMO instante: o teto REAL contém
+    // (IDs além do teto dividem o balde de overflow):
     for (let i = 0; i < 800; i++) {
       limiter.check(`ip-${i}`, 60, T0);
     }
-    expect(limiter.size).toBe(800);
-    // ...1 hora depois, UMA checagem dispara a varredura: as 800 janelas
-    // expiradas são descartadas (nada vaza para sempre) — sobra só a nova:
+    expect(limiter.size).toBeLessThanOrEqual(500);
+    // ...1 hora depois, UMA checagem dispara a varredura: as janelas
+    // expiradas são descartadas (nada vaza para sempre):
     limiter.check('novo', 60, T0 + WINDOW_MS * 2);
-    expect(limiter.size).toBe(1);
+    expect(limiter.size).toBeLessThanOrEqual(500);
+    expect(limiter.size).toBeLessThan(800);
+  });
+
+  it('TETO REAL (fecho M-2): sob ataque com MUITOS IDs ATIVOS, size <= teto SEMPRE', () => {
+    const limiter = new FixedWindowRateLimiter(500);
+    // ataque: 5.000 IDs distintos, todos ATIVOS (mesmo instante), sem expirar:
+    for (let i = 0; i < 5_000; i++) {
+      limiter.check(`ataque-${i}`, 60, T0);
+      expect(limiter.size).toBeLessThanOrEqual(500); // invariante a cada passo
+    }
+    expect(limiter.size).toBe(500); // exatamente no teto, nunca acima
+  });
+
+  it('TETO REAL: cliente já registrado continua contado; IDs novos dividem o overflow', () => {
+    const limiter = new FixedWindowRateLimiter(100);
+    // cliente legítimo registrado ANTES do ataque:
+    expect(limiter.check('legitimo', 60, T0).remaining).toBe(59);
+    // ataque com 300 IDs novos ativos (teto 100): nunca evicta o registrado
+    for (let i = 0; i < 300; i++) {
+      limiter.check(`ataque-${i}`, 60, T0);
+    }
+    expect(limiter.size).toBeLessThanOrEqual(100);
+    // o cliente registrado NÃO foi evictado: continua com sua contagem
+    // (59 consumidos + este → 58 restantes na MESMA janela):
+    expect(limiter.check('legitimo', 60, T0).remaining).toBe(58);
+    // IDs novos pós-ataque dividem o balde de overflow, que o ataque já
+    // esgotou (60 req/min compartilhados) → NEGADOS (429):
+    const negado = limiter.check('novo-1', 60, T0);
+    expect(negado.allowed).toBe(false);
+    expect(negado.retryAfterSeconds).toBeGreaterThan(0);
+    // e o legítimo segue contado normalmente, intacto:
+    expect(limiter.check('legitimo', 60, T0).allowed).toBe(true);
+    expect(limiter.size).toBeLessThanOrEqual(100);
+  });
+});
+
+describe('rateLimitedResponse (fecho M-2): 429 com os headers da classe', () => {
+  it('classe api: CSP default-src none, no-store, Retry-After e corpo fixo', async () => {
+    const res = rateLimitedResponse('api', 12);
+    expect(res.status).toBe(429);
+    expect(res.headers.get('Retry-After')).toBe('12');
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect(res.headers.get('Content-Type')).toContain('application/json');
+    expect(res.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    const body = (await res.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe('rate-limited');
+    expect(JSON.stringify(body)).not.toMatch(/ip|aposta|bet/i);
+  });
+
+  it('classe ferramentas: CSP com nonce de verdade (coerente), no-store e Retry-After', () => {
+    const res = rateLimitedResponse('ferramentas', 1);
+    expect(res.status).toBe(429);
+    const csp = res.headers.get('Content-Security-Policy') ?? '';
+    expect(csp).toContain("'nonce-");
+    expect(csp).toContain("'strict-dynamic'");
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect(res.headers.get('Retry-After')).toBe('1');
+  });
+
+  it('Retry-After fracionário/zero é arredondado para ≥ 1', () => {
+    expect(rateLimitedResponse('api', 0.4).headers.get('Retry-After')).toBe('1');
   });
 });

@@ -33,6 +33,38 @@ describe('classifyRoute (D21)', () => {
   ] as const)('%s → %s', (path, expected) => {
     expect(classifyRoute(path)).toBe(expected);
   });
+
+  it.each([
+    // Fecho M-2 (reauditoria): variantes de caixa/encoding/barras NÃO escapam
+    // da classe cara por normalização conservadora:
+    ['/Conferir', 'ferramentas'],
+    ['/MEGA-SENA/Conferir', 'ferramentas'],
+    ['/API/health', 'api'],
+    ['/API', 'api'],
+    ['//conferir', 'ferramentas'],
+    ['/conferir//', 'ferramentas'],
+    ['/mega-sena//conferir/', 'ferramentas'],
+    ['/%63onferir', 'ferramentas'], // %63 = 'c'
+    ['/%63%6Fnferir', 'ferramentas'], // %63%6F = 'co' → conferir
+    ['/%2Fconferir', 'ferramentas'], // %2F = '/' → '//conferir' → colapsa
+    ['/%2e%2e/conferir', 'ferramentas'], // traversal → MAIS restritivo
+    ['/mega-sena/%2e/conferir', 'ferramentas'],
+    ['/%2e%2e/api/health', 'ferramentas'], // traversal → MAIS restritivo (não 'api')
+    ['/%0Aconferir', 'informativo'], // %0A = '\n' → segmento inválido p/ regex
+  ] as const)('normalizada: %s → %s', (path, expected) => {
+    expect(classifyRoute(path)).toBe(expected);
+  });
+
+  it.each([
+    // informativas legítimas NÃO viram ferramentas por engano:
+    ['/mega-sena/como-conferir', 'informativo'],
+    ['/CONFERIR-RESULTADOS', 'informativo'],
+    ['/conferir-resultados', 'informativo'],
+    ['/mega-sena/Como-Conferir', 'informativo'],
+    ['/sobre', 'informativo'],
+  ] as const)('informativas preservadas: %s → %s', (path, expected) => {
+    expect(classifyRoute(path)).toBe(expected);
+  });
 });
 
 describe('CSP de ferramentas (enforced, nonce)', () => {

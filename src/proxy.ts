@@ -4,6 +4,7 @@ import { classifyRoute, createNonce, securityHeaders } from '@/lib/security/head
 import {
   clientIdentifier,
   isRateLimitedRoute,
+  rateLimitedResponse,
   rateLimitConfigFromEnv,
   sharedRateLimiter,
 } from '@/lib/security/rate-limit';
@@ -30,7 +31,14 @@ export function proxy(request: NextRequest) {
     const identifier = clientIdentifier(request.headers, config);
     const verdict = limiter.check(identifier, routeClass === 'api' ? config.api : config.conferir);
     if (!verdict.allowed) {
-      return tooManyRequests(verdict.retryAfterSeconds);
+      // Fecho M-2: o 429 sai com os MESMOS securityHeaders/CSP da classe
+      // (antes retornava antes de `securityHeaders`), corpo fixo, `no-store`
+      // e `Retry-After`.
+      return rateLimitedResponse(
+        routeClass as 'api' | 'ferramentas',
+        verdict.retryAfterSeconds,
+        isDev,
+      );
     }
   }
 
@@ -54,24 +62,6 @@ export function proxy(request: NextRequest) {
     response.headers.set(name, value);
   }
   return response;
-}
-
-/** 429 com `Retry-After` (docs/09 §3: `no-store`; sem detalhes internos). */
-function tooManyRequests(retryAfterSeconds: number): Response {
-  return new Response(
-    JSON.stringify({
-      apiVersion: 1,
-      error: { code: 'rate-limited', message: 'Muitas requisições. Tente novamente em instantes.' },
-    }),
-    {
-      status: 429,
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-        'Retry-After': String(retryAfterSeconds),
-      },
-    },
-  );
 }
 
 export const config = {

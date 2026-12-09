@@ -25,7 +25,7 @@
  * Puro/injetável (`now`, `env`) para os testes; o `src/proxy.ts` conecta.
  */
 
-import type { RouteClass } from './headers';
+import { createNonce, securityHeaders, type RouteClass } from './headers';
 
 /** Janela fixa em milissegundos. */
 export const WINDOW_MS = 60_000;
@@ -36,6 +36,9 @@ export const DEFAULT_CONFERIR_LIMIT = 60;
 
 /** Teto de entradas antes da varredura (memória limitada). */
 export const MAX_ENTRIES = 10_000;
+
+/** Balde compartilhado de overflow (IDs novos quando o teto está cheio). */
+export const OVERFLOW_BUCKET = '_overflow';
 
 export interface RateLimitConfig {
   api: number;
@@ -118,14 +121,27 @@ export class FixedWindowRateLimiter {
   constructor(
     private readonly maxEntries: number = MAX_ENTRIES,
     private readonly windowMs: number = WINDOW_MS,
-  ) {}
+  ) {
+    // Slot RESERVADO do overflow (fecho M-2): existe desde a criação, então
+    // IDs novos com o teto cheio NUNCA precisam evictar um cliente já
+    // registrado — o mapa nunca passa do teto e os mapeados seguem contados.
+    this.entries.set(OVERFLOW_BUCKET, { start: 0, count: 0 });
+  }
 
   /** Consume 1 requisição do identificador; decide e devolve o veredicto. */
   check(identifier: string, limitPerMinute: number, nowMs: number = Date.now()): RateLimitResult {
     this.prune(nowMs);
-    const entry = this.entries.get(identifier);
+    let key = identifier;
+    if (!this.entries.has(key) && this.entries.size >= this.maxEntries) {
+      // TETO REAL: sem vaga para um ID NOVO, ele entra no balde compartilhado
+      // de overflow — o mapa NUNCA passa do teto; clientes já registrados
+      // continuam contados normalmente. Sob ataque com muitos IDs ativos, os
+      // novos desconhecidos dividem um único balde (conserva os legítimos).
+      key = OVERFLOW_BUCKET;
+    }
+    const entry = this.entries.get(key);
     if (entry === undefined || nowMs - entry.start >= this.windowMs) {
-      this.entries.set(identifier, { start: nowMs, count: 1 });
+      this.entries.set(key, { start: nowMs, count: 1 });
       return { allowed: true, remaining: limitPerMinute - 1, retryAfterSeconds: 0 };
     }
     if (entry.count >= limitPerMinute) {
@@ -149,8 +165,10 @@ export class FixedWindowRateLimiter {
   }
 
   /**
-   * Varredura: descarta janelas expiradas. Só roda quando o mapa passa do
-   * teto (custo amortizado; sem timers no middleware).
+   * Varredura: descarta janelas expiradas. Só roda quando o mapa CHEGA ao
+   * teto (custo amortizado; sem timers no middleware). Com o balde de
+   * overflow (teto real), `size` nunca passa de `maxEntries`; o slot
+   * reservado é re-semeado após a varredura.
    */
   private prune(nowMs: number): void {
     if (this.entries.size < this.maxEntries) {
@@ -161,11 +179,14 @@ export class FixedWindowRateLimiter {
         this.entries.delete(id);
       }
     }
+    if (!this.entries.has(OVERFLOW_BUCKET)) {
+      this.entries.set(OVERFLOW_BUCKET, { start: nowMs, count: 0 });
+    }
   }
 }
 
-/** Limiter compartilhado do processo (o proxy o consome por request). */
-let sharedLimiter: FixedWindowRateLimiter | null = null;
+/** Limiter compartilhado do processo (o proxy o consome por request). */ let sharedLimiter: FixedWindowRateLimiter | null =
+  null;
 
 export function sharedRateLimiter(): FixedWindowRateLimiter {
   if (sharedLimiter === null) {
@@ -177,4 +198,32 @@ export function sharedRateLimiter(): FixedWindowRateLimiter {
 /** Reset SOMENTE para testes (a instância vive por processo). */
 export function resetSharedRateLimiter(): void {
   sharedLimiter = null;
+}
+
+/** Corpo FIXO do 429 (sem IP, sem aposta, sem detalhe interno). */
+const RATE_LIMITED_BODY = JSON.stringify({
+  apiVersion: 1,
+  error: { code: 'rate-limited', message: 'Muitas requisições. Tente novamente em instantes.' },
+});
+
+/**
+ * Resposta 429 com os MESMOS securityHeaders/CSP da classe da rota (fecho
+ * M-2: antes o 429 saía antes de `securityHeaders`), mantendo corpo fixo,
+ * `no-store` e `Retry-After`. A classe `ferramentas` recebe um nonce
+ * recém-gerado (a página não renderiza, mas a CSP sai coerente). Nada é
+ * logado (docs/04).
+ */
+export function rateLimitedResponse(
+  routeClass: 'api' | 'ferramentas',
+  retryAfterSeconds: number,
+  isDev = false,
+): Response {
+  const nonce = routeClass === 'ferramentas' ? createNonce() : undefined;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json; charset=utf-8',
+    ...securityHeaders(routeClass, { nonce, isDev }),
+    'Cache-Control': 'no-store',
+    'Retry-After': String(Math.max(1, Math.ceil(retryAfterSeconds))),
+  };
+  return new Response(RATE_LIMITED_BODY, { status: 429, headers });
 }
