@@ -1,7 +1,7 @@
 # 20 — Teste de carga (etapa J): plano
 
 > Responsável: **adm-eng** · 2026-11-23 · Fase 04, etapa J (docs/18 §2.7, §4).
-> **Status: PLANEJADO, NÃO EXECUTADO.** Roda **depois** da etapa H (redução de JS) e do gate, com `.gate.lock`. Os resultados reais entram neste arquivo (§7) quando executado.
+> **Status: EXECUTADO em 2026-12-09 (resultados em §7).** Plano original abaixo. Roda **depois** da etapa H (redução de JS) e do gate, com `.gate.lock`. Os resultados reais entram neste arquivo (§7) quando executado.
 
 ## 1. Objetivo
 
@@ -76,6 +76,64 @@ O lock é um só, do início ao fim (~50 min). Ninguém mais roda build, Playwri
   - P1 (acesso da VPS à CAIXA), só para o daemon, não para a carga;
   - autorização do usuário para gerar carga contra a própria VPS. A carga **nunca** vai contra servidor de terceiros.
 
-## 7. Resultados
+## 7. Resultados (execução única, 2026-12-09, HEAD 5e812e3)
 
-_(preencher na execução: data, commit, tabela por rodada com rps, p50/p95/p99, erros, CPU e RSS máximos, regenerações na L4, e decisão do §4)_
+**Status: EXECUTADO** (autorizado pelo dono; sem repetições).
+
+**Desvio do plano.** O daemon do Docker estava parado. Em vez de subir o Docker Desktop, a carga rodou no **mesmo artefato de runtime da imagem**:
+
+- `node .next/standalone/server.js`, do build padrão;
+- `NODE_ENV=production`, `NODE_OPTIONS=--max-old-space-size=1536`;
+- **afinidade de CPU nos núcleos 0–1** (2 núcleos, emulando 2 OCPU);
+- gerador `autocannon@8.0.0` (instalado fora do repositório) nos núcleos 4–11.
+
+**Dados e rede:**
+
+- Dados: `DATA_DIR=.data-e2e` (somente leitura).
+- `.data/` não foi tocado.
+- Sem daemon de ingestão, então **zero GET à CAIXA**.
+- O L0 aqueceu 17 URLs, todas com 200.
+
+**Medidas:**
+
+- O autocannon não emite p95. A coluna **p97,5** foi usada como teto conservador do p95.
+- A CPU vem do processo do servidor, onde 100 % = 1 núcleo.
+- As requisições não pedem compressão (sem `Accept-Encoding`).
+
+| Rodada | Carga | rps obtido | p50 | p90 | p97,5 | erros | CPU (núcleos) | Meta (docs/18 §2.7) | Resultado |
+|---|---|---|---|---|---|---|---|---|---|
+| L1 | 50 conexões, ISR (home, hubs, concursos, histórico p.1) | 263 | 182 ms | 250 ms | 305 ms | 0 | 0,86 | p95 < 200 ms, 0 erros | **FALHA** (latência) |
+| L1 | 200 conexões | 290 | 670 ms | 855 ms | 1.129 ms | 0 | 0,84 | idem | **FALHA** |
+| L1 | 500 conexões | 253 | 2.159 ms | 22,7 s | 32,1 s | 5.645 timeouts | 0,79 | idem | **FALHA** (saturação) |
+| L2 | alvo 1.000 rps, 5 min | **396** | 257 ms | 649 ms | 869 ms | 0 | 0,86 | 1.000 rps, p95 < 500 ms, erros < 0,1 % | **FALHA** (vazão 40 % do alvo) |
+| L3 | conferidor 20 rps | 20 | 114 ms | 215 ms | 274 ms | 0 | 0,28 | p95 < 400 ms | OK |
+| L3 | 50 rps | 50 | 261 ms | 484 ms | 586 ms | 0 | 0,59 | p95 < 400 ms | **FALHA** (p97,5 586 ms; p90 484 ms) |
+| L3 | 100 rps | **88** (teto) | 562 ms | 1.018 ms | 1.196 ms | 0 | 0,99 | p95 < 400 ms | **FALHA** |
+| L3 | 150 rps | 87 (teto) | 572 ms | 1.033 ms | 1.190 ms | 0 | 0,99 | registrar o rps máximo com p95 < 1 s | **teto ≈ 50–85 rps** com p95 < 1 s |
+| L4 | 200 conexões, 15 fatias de 10 s atravessando a expiração de 60 s | 401–509 | 353–473 ms | — | 630–1.000 ms | 0 | 0,87–1,01 | sem pico de erro; 1 regeneração por rota | **OK** (nenhum pico de erro ou latência na expiração; a contagem de regenerações não é observável sem log do Next) |
+| L5 | mistura 70/20/10 a 1.000 rps, 5 min | **286** | 497 ms | 1.960 ms | 2.479 ms | 0 | 0,98 | 1.000 rps, p95 < 500 ms, memória < 2 GB | **FALHA** (vazão e latência); memória OK |
+
+**Memória:** RSS do servidor de 116 MB no início, **319 MB no máximo** (na L5) e 311 MB no fim. Ficou muito abaixo do limite de ~1,5 GB, sem sinal de vazamento.
+
+### 7.1 Gargalos
+
+1. **Um núcleo só.** O servidor Node usa ~1 núcleo, mesmo com 2 disponíveis (CPU medida de 0,8 a 1,0 núcleo em todas as rodadas saturadas). O segundo OCPU da VPS fica ocioso com 1 processo.
+2. **HTML do ISR é caro de servir na origem.**
+   - Mesmo vindo do cache, cada página custa ~2–3 ms de CPU: 53–73 KB de HTML com o payload RSC embutido.
+   - Teto de **~400–500 rps por núcleo** no HTML cacheado; a meta de 1.000 rps sem CDN não é atingível com 1 processo.
+3. **Conferidor (SSR por request, nonce D61).** Satura em **~88 rps** por núcleo. Com p95 < 1 s, o teto prático fica entre 50 e 85 rps.
+4. **Na mistura L5,** os 20 % de conferidor dominam a CPU e derrubam a vazão para 286 rps.
+5. **Cliente (Lighthouse mobile, etapa L).**
+   - O hub da Lotomania tem o maior TBT mobile: ~280 ms de mediana isolada, contra ~175 ms da Mega, e até 550 ms sob CPU concorrente.
+   - Não é custo de servidor: vem de hidratação e layout de uma página maior (73 KB, 297 elementos contra 53 KB e 229 na Mega).
+   - Fica dentro da meta (perf mobile 0,94 ≥ 0,90), mas é o primeiro candidato a enxugar.
+
+### 7.2 Decisão recomendada (§4)
+
+1. **CDN obrigatória para o pico (docs/21).** Com o HTML informativo cacheado na borda (s-maxage do ISR), a origem só vê as regenerações e o conferidor. É a única forma de servir o pico da Mega da Virada sem dimensionar a VPS para isso.
+2. **Usar os 2 OCPU.** São 2 réplicas do container web, ou 2 processos atrás do proxy, lendo o mesmo volume; o ISR é por réplica. Espera-se cerca de 2× (~800–1.000 rps de HTML cacheado e ~170 rps no conferidor). Isso exige validar na VPS.
+3. **Rate limit de borda no conferidor** (docs/21 R1: 60 req/min por IP) para proteger o teto de ~85 rps por núcleo.
+4. **Enxugar o HTML/RSC** do hub e do concurso, começando pela Lotomania, para baixar o custo por request e o TBT mobile.
+5. **Compressão na borda ou no proxy (Traefik/Cloudflare), não no Node.** Esta medição foi sem compressão; gzip no processo Node somaria CPU ao mesmo núcleo saturado.
+
+**Pendente:** repetir L2, L3 e L5 **na VPS arm64**, com 2 réplicas e atrás da CDN (§6), quando houver deploy.
