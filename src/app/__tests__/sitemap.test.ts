@@ -41,7 +41,7 @@ describe('sitemap — filtro D35 (docs/12 §5.4)', () => {
   it('SEM dados: só as páginas fixas + editoriais publicadas (D65); nenhuma página de DADOS vazia', async () => {
     // DATA_DIR vazio (sem snapshot): getLatest/allContests → unavailable/[].
     // 4C/E: as páginas EDITORIAIS não dependem do snapshot (D65) e entram
-    // normalmente (menos as 3 do HOLD); as de DADOS continuam de fora (D35).
+    // normalmente (as 20, sem HOLD); as de DADOS continuam de fora (D35).
     process.env.DATA_DIR = dir!;
     const entradas = await sitemap();
     const urls = entradas.map((e) => e.url);
@@ -54,6 +54,7 @@ describe('sitemap — filtro D35 (docs/12 §5.4)', () => {
       '/mega-sena/como-jogar',
       '/mega-sena/como-conferir',
       '/mega-sena/regras-e-premiacao',
+      '/mega-sena/calendario-de-sorteios',
       '/mega-sena/perguntas-frequentes',
       '/lotofacil/como-jogar',
       '/lotofacil/como-conferir',
@@ -61,6 +62,7 @@ describe('sitemap — filtro D35 (docs/12 §5.4)', () => {
       '/lotofacil/calendario-de-sorteios',
       '/lotofacil/perguntas-frequentes',
       '/quina/como-jogar',
+      '/quina/como-conferir',
       '/quina/regras-e-premiacao',
       '/quina/calendario-de-sorteios',
       '/quina/perguntas-frequentes',
@@ -76,9 +78,8 @@ describe('sitemap — filtro D35 (docs/12 §5.4)', () => {
       expect(urls).not.toContain(`/mega-sena${sufixo}`);
       expect(urls).not.toContain(`/lotomania${sufixo}`);
     }
-    // E as 2 rotas do HOLD (Mega calendário + Quina como-conferir) ficam fora:
-    expect(urls).not.toContain('/mega-sena/calendario-de-sorteios');
-    expect(urls).not.toContain('/quina/como-conferir');
+    // Sem HOLD: as 20 rotas editoriais entram (5 × 4 modalidades).
+    expect(urls.filter((u) => /\/(como-|regras-|calendario-|perguntas-)/.test(u))).toHaveLength(20);
   });
 
   it('COM dados reais: hub, conferir, histórico e TODOS os concursos entram', async () => {

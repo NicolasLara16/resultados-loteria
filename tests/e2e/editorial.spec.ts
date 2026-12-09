@@ -1,7 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { EDITORIAL_HOLD } from '../../src/components/lottery/editorial-registry';
-
 /**
  * E2E das rotas editoriais (Etapa 4C/E; docs/18 §4 linha 9 aceite: "E2E com
  * JS desligado; volume mínimo do docs/19 §2.3; contagem de palavras
@@ -9,7 +7,7 @@ import { EDITORIAL_HOLD } from '../../src/components/lottery/editorial-registry'
  * `SITE_URL=http://127.0.0.1:3000` (loopback — D62) e `DATA_DIR=.data-e2e`.
  *
  * - Rotas publicadas → 200, copy renderizada, JSON-LD, breadcrumb visível;
- * - rotas no HOLD (ressalva V2) → 404 real e FORA do subnav/sitemap;
+ * - as 20 rotas editoriais publicadas (HOLD removido após a V2) no subnav/sitemap;
  * - JS desligado: todo o conteúdo continua no HTML puro (SSR);
  * - contagem de palavras do texto RENDERIZADO >= mínimo (§2.3).
  */
@@ -107,8 +105,16 @@ test.describe('rotas editoriais publicadas (D65)', () => {
   test('ModalitySubnav: só links publicados + CTA conferidor <a href> (D21)', async ({ page }) => {
     await page.goto('/mega-sena/como-jogar');
     const nav = page.getByRole('navigation', { name: 'Seções de Mega-Sena' });
-    await expect(nav.locator('a[href="/mega-sena/como-conferir"]')).toBeVisible(); // Mega não está em HOLD
-    await expect(nav.locator('a[href="/mega-sena/calendario-de-sorteios"]')).toHaveCount(0); // HOLD
+    // Sem HOLD: os 7 pilares publicados aparecem (hub, histórico e as 5 editoriais).
+    for (const p of [
+      'como-jogar',
+      'como-conferir',
+      'regras-e-premiacao',
+      'calendario-de-sorteios',
+      'perguntas-frequentes',
+    ]) {
+      await expect(nav.locator(`a[href="/mega-sena/${p}"]`)).toBeVisible();
+    }
     // D21: o CTA do conferidor é <a href> nativo (nunca next/link).
     const cta = nav.locator('a[href="/mega-sena/conferir"]');
     await expect(cta).toBeVisible();
@@ -116,25 +122,29 @@ test.describe('rotas editoriais publicadas (D65)', () => {
     expect(tagName).toBe('a');
   });
 
-  test('páginas do HOLD → 404 real (ressalva V2) e FORA do sitemap', async ({ page, request }) => {
-    for (const h of EDITORIAL_HOLD) {
-      if (h.page === 'hub') continue; // hub é página de dados (sempre 200)
-      const slug = h.lottery === 'megasena' ? 'mega-sena' : h.lottery;
-      const res = await page.goto(`/${slug}/${h.page}`);
-      expect(res?.status(), `/${slug}/${h.page} em HOLD → 404`).toBe(404);
+  test('sem HOLD: as antigas rotas retidas → 200 e no sitemap (20 editoriais)', async ({
+    page,
+    request,
+  }) => {
+    for (const path of ['/mega-sena/calendario-de-sorteios', '/quina/como-conferir']) {
+      const res = await page.goto(path);
+      expect(res?.status(), `${path} → 200`).toBe(200);
     }
     const sitemap = await request.get(`${ORIGEM}/sitemap.xml`);
     const corpo = await sitemap.text();
-    expect(corpo).not.toContain('/mega-sena/calendario-de-sorteios</loc>');
-    expect(corpo).not.toContain('/quina/como-conferir</loc>');
-    expect(corpo).toContain(`${ORIGEM}/mega-sena/como-jogar</loc>`);
+    const editoriais = corpo.match(
+      /\/(como-jogar|como-conferir|regras-e-premiacao|calendario-de-sorteios|perguntas-frequentes)<\/loc>/g,
+    );
+    expect(editoriais).toHaveLength(20);
+    expect(corpo).toContain('/mega-sena/calendario-de-sorteios</loc>');
+    expect(corpo).toContain('/quina/como-conferir</loc>');
   });
 
   test('bloco anti-thin no concurso (docs/19 §2.3 item 2) + subnav', async ({ page }) => {
     await page.goto('/quina/concurso/7164');
     await expect(page.locator('article h2').first()).toBeVisible();
     const nav = page.getByRole('navigation', { name: 'Seções de Quina' });
-    await expect(nav.locator('a[href="/quina/como-conferir"]')).toHaveCount(0); // HOLD
+    await expect(nav.locator('a[href="/quina/como-conferir"]')).toBeVisible(); // sem HOLD
     await expect(nav.locator('a[href="/quina/como-jogar"]')).toBeVisible();
   });
 

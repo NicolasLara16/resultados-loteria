@@ -23,7 +23,7 @@ const ROTULOS: Record<string, string> = {
 
 /**
  * `ModalitySubnav` (Etapa 4C/E; docs/19 §2.2 item 1): navegação dos pilares
- * da modalidade. Só lista páginas PUBLICADAS (D65 + HOLD — nada de rota 404
+ * da modalidade. Só lista páginas PUBLICADAS (D65 — nada de rota 404
  * disfarçada) e o CTA para o conferidor é `<a href>` NATIVO — cruza root
  * layout, navegação de documento completo (D21; nunca next/link). Os links
  * internos do `(informativo)` usam `next/link` (mesma classe de rota).

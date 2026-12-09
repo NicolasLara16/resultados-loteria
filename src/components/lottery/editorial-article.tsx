@@ -30,7 +30,7 @@ export interface EditorialArticleProps {
  * Página editorial (Etapa 4C/E; docs/19 §2.2, D59/D63/D65): renderiza a copy
  * validada da 4B com placeholders resolvidos, JSON-LD (WebPage + Breadcrumb;
  * FAQPage 1:1 no FAQ) e trilha VISÍVEL = itens do BreadcrumbList. Página
- * NÃO publicada (D65/HOLD) → 404 real.
+ * NÃO publicada (D65) → 404 real.
  */
 export async function EditorialArticle({ slug, page }: EditorialArticleProps) {
   const lottery: LotteryModule | undefined = getLottery(slug);

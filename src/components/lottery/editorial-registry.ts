@@ -7,12 +7,8 @@
  * docs/19 §2.3 e similaridade < 0,5 entre modalidades) sobre a copy real de
  * `src/lotteries/<id>/editorial.ts` das modalidades de `listEnabled()`.
  *
- * **HOLD temporário (ressalva V2 do adm-design):** as páginas em
- * `EDITORIAL_HOLD` ficam FORA de publicação, sitemap e links internos até o
- * adm-design commitar a correção da copy (o manager avisa e o HOLD é
- * removido). É uma constante ÚNICA, comentada e testada — única fonte do
- * bloqueio. Página retida = `published: false` determinístico (404 fora das
- * rotas novas; no hub/concurso existentes, o BLOCO editorial não renderiza).
+ * O HOLD temporário da ressalva V2 foi REMOVIDO após o fecho da V2
+ * (ed8b16e): as 28 páginas publicam pela derivação D65.
  *
  * Server-safe: importado por páginas/sitemap; nada de `use client`.
  */
@@ -30,44 +26,6 @@ import { megaSenaEditorial } from '@/lotteries/megasena/editorial';
 import { lotofacilEditorial } from '@/lotteries/lotofacil/editorial';
 import { quinaEditorial } from '@/lotteries/quina/editorial';
 import { lotomaniaEditorial } from '@/lotteries/lotomania/editorial';
-
-// --- HOLD temporário (ressalva V2 do adm-design) ----------------------------
-
-export interface EditorialHold {
-  lottery: string;
-  page: EditorialPage;
-  /** Motivo rastreável (referência à correção V2 pendente). */
-  motivo: string;
-}
-
-/**
- * ÚNICA fonte do HOLD (ressalva V2): 3 páginas/trechos em correção pelo
- * adm-design — Mega-Sena hub e calendário (trecho sobre os 15% da Virada) e
- * Quina como-conferir (exemplo de prêmios). Quando o adm-design commitar a
- * correção, o manager avisa e estas entradas são REMOVIDAS.
- */
-export const EDITORIAL_HOLD: readonly EditorialHold[] = Object.freeze([
-  {
-    lottery: 'megasena',
-    page: 'hub',
-    motivo: 'V2: trecho sobre os 15% da Virada em correção pelo adm-design',
-  },
-  {
-    lottery: 'megasena',
-    page: 'calendario-de-sorteios',
-    motivo: 'V2: trecho sobre os 15% da Virada em correção pelo adm-design',
-  },
-  {
-    lottery: 'quina',
-    page: 'como-conferir',
-    motivo: 'V2: exemplo de prêmios em correção pelo adm-design',
-  },
-]);
-
-/** A página está no HOLD temporário? */
-export function editorialHeld(lottery: string, page: EditorialPage): boolean {
-  return EDITORIAL_HOLD.some((h) => h.lottery === lottery && h.page === page);
-}
 
 // --- Derivação determinística -------------------------------------------------
 
@@ -110,34 +68,27 @@ export function editorialCopy(lottery: string): Editorial | undefined {
 export interface EditorialPageState {
   lottery: string;
   page: EditorialPage;
-  /** DERIVADO (D65) e retido pelo HOLD: false = 404/fora do sitemap. */
+  /** DERIVADO (D65): false = 404/fora do sitemap. */
   published: boolean;
-  /** Retida pelo HOLD temporário (ressalva V2 do adm-design). */
-  held: boolean;
   words: number;
   minWords: number;
   errors: string[];
 }
 
-/** Estado derivado de UMA página (published = report && !HOLD). */
+/** Estado derivado de UMA página (published = evaluatePublication, D65). */
 export function editorialPageState(lottery: string, page: EditorialPage): EditorialPageState {
   const report = REPORTS.get(`${lottery}/${page}`);
-  const held = editorialHeld(lottery, page);
   return {
     lottery,
     page,
-    published: (report?.published ?? false) && !held,
-    held,
+    published: report?.published ?? false,
     words: report?.words ?? 0,
     minWords: report?.minWords ?? 0,
-    errors:
-      held && (report?.published ?? false)
-        ? ['HOLD (ressalva V2 do adm-design): trecho em correção']
-        : (report?.errors ?? []),
+    errors: report?.errors ?? [],
   };
 }
 
-/** A página editorial está PUBLICADA (D65 + HOLD)? */
+/** A página editorial está PUBLICADA (D65)? */
 export function isEditorialPublished(lottery: string, page: EditorialPage): boolean {
   return editorialPageState(lottery, page).published;
 }
@@ -168,10 +119,10 @@ export function editorialRoute(slug: string, page: EditorialPage): string {
   return `/${slug}/${page}`;
 }
 
-/** Todas as rotas editoriais publicadas (D65 + HOLD) para o SITEMAP.
+/** Todas as rotas editoriais publicadas (D65) para o SITEMAP.
  *  Só as 5 rotas NOVAS: hub e concurso são páginas de DADOS (D35 — entram
- *  pelo filtro de concursos existentes; o HOLD delas controla apenas o
- *  bloco anti-thin renderizado, não o sitemap). */
+ *  pelo filtro de concursos existentes; a publicação delas controla apenas
+ *  o bloco anti-thin renderizado, não o sitemap). */
 export function editorialSitemapPaths(): string[] {
   const out: string[] = [];
   for (const mod of listEnabled()) {

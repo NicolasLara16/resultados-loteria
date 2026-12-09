@@ -78,7 +78,7 @@ export default async function LoteriaPage({ params }: PageProps) {
   const base = getSiteUrl();
   const seo = comDado ? hubMetadata(lottery, estado.data) : null;
 
-  // 4C/E: bloco anti-thin do hub (D65 + HOLD — Mega hub está em correção V2).
+  // 4C/E: bloco anti-thin do hub (publicação derivada, D65).
   const editorial = comDado ? editorialCopy(lottery.id) : undefined;
   const editorialSecoes =
     editorial !== null && editorial !== undefined && isEditorialPublished(lottery.id, 'hub')
@@ -196,8 +196,8 @@ export default async function LoteriaPage({ params }: PageProps) {
           </Card>
 
           {/* 4C/E (docs/19 §2.3 item 1): BLOCO ANTI-THIN do hub — resumo
-              editorial derivado da copy 4B (published via D65; HOLD retira o
-              bloco, nunca o dado). Contagem de palavras gateada no E2E. */}
+              editorial derivado da copy 4B (published via D65: não publicada
+              retira o bloco, nunca o dado). Contagem de palavras gateada no E2E. */}
           {editorialSecoes !== null &&
             editorialSecoes.secoes.map((secao, si) => (
               <article key={si} className="mt-8 max-w-3xl">

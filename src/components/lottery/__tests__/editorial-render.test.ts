@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { renderizarFaq, renderizarPagina } from '../editorial-render';
-import { EDITORIAL_HOLD, isEditorialPublished } from '../editorial-registry';
+import { isEditorialPublished } from '../editorial-registry';
 import { getById, listEnabled } from '@/lotteries/core/registry';
 import { lotomaniaEditorial } from '@/lotteries/lotomania/editorial';
 import { quinaEditorial } from '@/lotteries/quina/editorial';
@@ -9,7 +9,7 @@ import { quinaEditorial } from '@/lotteries/quina/editorial';
 /**
  * Etapa 4C/E marco 2: renderização da copy editorial (placeholders
  * resolvidos pelo motor puro, blocos estruturais como marcadores, gate
- * anti-thin de palavras) e HOLD aplicado na renderização.
+ * anti-thin de palavras); o HOLD da V2 foi removido (ed8b16e).
  */
 
 const QUINA_RULES = getById('quina')!.rules!;
@@ -72,10 +72,10 @@ describe('renderizarPagina (placeholders → texto, marcadores → componentes)'
     expect(dados.minimo).toBe(450); // como-jogar: docs/19 §2.3
   });
 
-  it('HOLD: página do HOLD NÃO renderiza no portal (marco 1; adm-design corrige)', () => {
-    for (const h of EDITORIAL_HOLD) {
-      expect(isEditorialPublished(h.lottery, h.page)).toBe(false);
-    }
+  it('sem HOLD: as páginas antes retidas (Mega hub/calendário, Quina como-conferir) publicam', () => {
+    expect(isEditorialPublished('megasena', 'hub')).toBe(true);
+    expect(isEditorialPublished('megasena', 'calendario-de-sorteios')).toBe(true);
+    expect(isEditorialPublished('quina', 'como-conferir')).toBe(true);
   });
 });
 
