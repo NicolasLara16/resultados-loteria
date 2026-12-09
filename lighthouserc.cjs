@@ -27,7 +27,24 @@ if (!existsSync(REGISTRY)) {
 }
 const { listEnabled } = require(REGISTRY);
 
-const urls = [`${BASE}/`, `${BASE}/conferir`];
+/**
+ * Etapa L: as 5 rotas editoriais (EDITORIAL_NOVAS em
+ * src/components/lottery/editorial-registry.ts — mesma lista; o registry TS
+ * não é compilado para dist/cli) e as institucionais também são medidas.
+ */
+const EDITORIAIS = [
+  'como-jogar',
+  'como-conferir',
+  'regras-e-premiacao',
+  'calendario-de-sorteios',
+  'perguntas-frequentes',
+];
+const INSTITUCIONAIS = ['/sobre', '/contato', '/termos-de-uso', '/politica-de-privacidade'];
+
+/** Perfil: `PORTAL_LH_PERFIL=mobile` (emulação móvel + throttling) ou desktop (padrão). */
+const MOBILE = process.env.PORTAL_LH_PERFIL === 'mobile';
+
+const urls = [`${BASE}/`, `${BASE}/conferir`, ...INSTITUCIONAIS.map((p) => `${BASE}${p}`)];
 for (const mod of listEnabled()) {
   const metaPath = join(SNAPSHOT_DIR, mod.id, 'meta.json');
   if (!existsSync(metaPath)) {
@@ -41,6 +58,7 @@ for (const mod of listEnabled()) {
     `${BASE}/${mod.slug}/concurso/${meta.lastContest}`,
     `${BASE}/${mod.slug}/historico`,
     `${BASE}/${mod.slug}/conferir`,
+    ...EDITORIAIS.map((p) => `${BASE}/${mod.slug}/${p}`),
   );
 }
 
@@ -58,17 +76,23 @@ module.exports = {
       startServerReadyTimeout: 120000,
       url: urls,
       numberOfRuns: 3,
-      settings: { preset: 'desktop' },
+      // Mobile = padrão do Lighthouse (sem preset): Moto G Power + throttling simulado.
+      settings: MOBILE ? {} : { preset: 'desktop' },
     },
     assert: {
       aggregationMethod: 'median',
       assertions: {
-        'categories:performance': ['error', { minScore: 0.95 }],
+        // docs/18 §4 linha 15: perf >= 0,95 desktop e >= 0,90 mobile; CLS <= 0,05.
+        'categories:performance': ['error', { minScore: MOBILE ? 0.9 : 0.95 }],
+        'cumulative-layout-shift': ['error', { maxNumericValue: 0.05 }],
         'categories:accessibility': ['error', { minScore: 1 }],
         'categories:best-practices': ['error', { minScore: 0.9 }],
         'categories:seo': ['error', { minScore: 1 }],
       },
     },
-    upload: { target: 'filesystem', outputDir: '.lighthouseci' },
+    upload: {
+      target: 'filesystem',
+      outputDir: MOBILE ? '.lighthouseci/mobile' : '.lighthouseci/desktop',
+    },
   },
 };

@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
+import { EDITORIAL_NOVAS } from '../../src/components/lottery/editorial-registry';
+import { listEnabled } from '../../src/lotteries/core/registry';
+
 /**
  * A11y (docs/05 C0, docs/15 §8.4 item 6): axe sem violações nas páginas-chave,
  * em WCAG 2.x A/AA (tags wcag2a, wcag2aa). As rotas das modalidades
@@ -74,6 +77,34 @@ test.describe('axe sem violações nas rotas da Quina, da Lotofácil e da Lotoma
     '/lotomania/historico',
     '/lotomania/conferir',
   ]) {
+    test(`sem violações no dark em ${rota}`, async ({ page }) => {
+      await scan(page, rota);
+    });
+  }
+});
+
+/**
+ * Etapa L (docs/18 §4 linha 15): axe TAMBÉM nas 5 rotas editoriais de cada
+ * modalidade habilitada (parametrizado por listEnabled(), docs/18 §7 ressalva
+ * 2) e nas institucionais, nos modos claro e escuro. O preview do carrossel
+ * de anúncios depende da 5A (parada) e fica pendente.
+ */
+const ROTAS_EDITORIAIS = listEnabled().flatMap((m) =>
+  EDITORIAL_NOVAS.map((pagina) => `/${m.slug}/${pagina}`),
+);
+const ROTAS_INSTITUCIONAIS = ['/sobre', '/contato', '/termos-de-uso', '/politica-de-privacidade'];
+
+test.describe('axe sem violações nas rotas editoriais e institucionais (etapa L — claro)', () => {
+  for (const rota of [...ROTAS_EDITORIAIS, ...ROTAS_INSTITUCIONAIS]) {
+    test(`sem violações em ${rota}`, async ({ page }) => {
+      await scan(page, rota);
+    });
+  }
+});
+
+test.describe('axe sem violações nas rotas editoriais (etapa L — escuro)', () => {
+  test.use({ colorScheme: 'dark' });
+  for (const rota of ROTAS_EDITORIAIS) {
     test(`sem violações no dark em ${rota}`, async ({ page }) => {
       await scan(page, rota);
     });
