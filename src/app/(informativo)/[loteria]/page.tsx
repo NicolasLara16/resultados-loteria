@@ -273,10 +273,13 @@ export default async function LoteriaPage({ params }: PageProps) {
         </div>
       )}
 
-      {/* 5A: laterais de debug (revisão adm-design) — hidden xl:block, fora do
-          fluxo de leitura; com adsEnabled=false + debug off é null (0 nós). */}
-      <AdSlot quotaId="left-rail-1" placement="left-rail" campaign={null} {...debugProps} />
-      <AdSlot quotaId="right-rail-1" placement="right-rail" campaign={null} {...debugProps} />
+      {/* 5A: laterais de debug (revisão adm-design) — 160px SÓ em >= 1280px
+          (docs/18 §8.2: o mesmo HTML vale para todos os viewports); com
+          adsEnabled=false + debug off é null (0 nós). */}
+      <div className="hidden xl:block">
+        <AdSlot quotaId="left-rail-1" placement="left-rail" campaign={null} {...debugProps} />
+        <AdSlot quotaId="right-rail-1" placement="right-rail" campaign={null} {...debugProps} />
+      </div>
     </Container>
   );
 }

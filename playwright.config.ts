@@ -51,6 +51,9 @@ export default defineConfig({
     env: {
       HOSTNAME: '127.0.0.1',
       SITE_URL: process.env.SITE_URL,
+      // 5A: modo debugLayoutPreview (restrito a teste) repassado ao servidor —
+      // em produção a env não existe; undefined aqui = comportamento D66.
+      ADS_DEBUG_LAYOUT: process.env.ADS_DEBUG_LAYOUT ?? '',
       // Caminho ABSOLUTO: o standalone não troca de cwd, mas evita qualquer
       // ambiguidade de resolução relativa entre build e runtime (B1).
       DATA_DIR: join(process.cwd(), '.data-e2e'),
