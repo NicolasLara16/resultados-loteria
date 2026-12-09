@@ -66,6 +66,10 @@ for (const mod of listEnabled()) {
 process.env.DATA_DIR = SNAPSHOT_DIR;
 process.env.HOSTNAME = '127.0.0.1';
 process.env.SITE_URL = process.env.SITE_URL || BASE;
+// M-2: o LHCI dispara várias medições por URL do mesmo IP; teto alto SÓ aqui
+// (o default de produção do limitador, 60 req/min, não muda).
+process.env.RATE_LIMIT_API_PER_MINUTE = process.env.RATE_LIMIT_API_PER_MINUTE || '100000';
+process.env.RATE_LIMIT_CONFERIR_PER_MINUTE = process.env.RATE_LIMIT_CONFERIR_PER_MINUTE || '100000';
 
 module.exports = {
   ci: {

@@ -5,6 +5,11 @@ import { join } from 'node:path';
 // testes locais vale a origem de loopback. Definida aqui (processo do runner)
 // para que webServer e servidores auxiliares (capturas) a herdem.
 process.env.SITE_URL ??= 'http://127.0.0.1:3000';
+// M-2 (rate limit em src/proxy.ts): a suíte inteira sai de 127.0.0.1 e
+// dividiria UM balde de 60 req/min em /api e /conferir. Teto alto SÓ no
+// ambiente de teste; o default de produção (60/min) não muda.
+process.env.RATE_LIMIT_API_PER_MINUTE ??= '100000';
+process.env.RATE_LIMIT_CONFERIR_PER_MINUTE ??= '100000';
 
 /**
  * E2E (spike de isolamento D21, teste sentinela A2, a11y, Fases B/C). Roda
@@ -51,6 +56,8 @@ export default defineConfig({
     env: {
       HOSTNAME: '127.0.0.1',
       SITE_URL: process.env.SITE_URL,
+      RATE_LIMIT_API_PER_MINUTE: process.env.RATE_LIMIT_API_PER_MINUTE,
+      RATE_LIMIT_CONFERIR_PER_MINUTE: process.env.RATE_LIMIT_CONFERIR_PER_MINUTE,
       // 5A: modo debugLayoutPreview (restrito a teste) repassado ao servidor —
       // em produção a env não existe; undefined aqui = comportamento D66.
       // M-1 (docs/13): o preview agora exige TAMBÉM ADS_DEBUG_E2E_BUILD=1
