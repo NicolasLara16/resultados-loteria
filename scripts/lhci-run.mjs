@@ -19,7 +19,7 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -65,8 +65,11 @@ async function esperarServidor(url, ms = 120_000) {
   throw new Error(`servidor não respondeu em ${url}`);
 }
 
-const servidor = spawn(config.collect.startServerCommand, {
-  shell: true,
+// Servidor SEM shell (o PID é o do próprio node, então o kill o encerra de
+// fato; via shell o node filho ficava órfão no Windows). A cópia dos
+// estáticos do standalone roda antes, de forma síncrona.
+spawnSync(process.execPath, ['tests/e2e/copy-standalone-static.mjs'], { stdio: 'inherit' });
+const servidor = spawn(process.execPath, ['.next/standalone/server.js'], {
   stdio: 'ignore',
   env: process.env,
 });
@@ -74,7 +77,15 @@ let codigo = 1;
 try {
   const base = new URL(config.collect.url[0]).origin;
   await esperarServidor(`${base}/api/health`);
-  rmSync('.lighthouseci', { recursive: true, force: true });
+  // Limpa só as coletas anteriores (lhr-*), preservando os relatórios já
+  // publicados em subdiretórios (ex.: .lighthouseci/desktop e /mobile).
+  try {
+    for (const f of readdirSync('.lighthouseci')) {
+      if (/^(lhr-|assertion-results)/.test(f)) rmSync(join('.lighthouseci', f), { force: true });
+    }
+  } catch {
+    // diretório ainda não existe
+  }
   const falhas = [];
   for (const url of config.collect.url) {
     let ok = false;
@@ -94,9 +105,6 @@ try {
   if (falhas.length > 0) codigo = 1;
 } finally {
   servidor.kill();
-  if (process.platform === 'win32' && servidor.pid) {
-    spawnSync('taskkill', ['/pid', String(servidor.pid), '/T', '/F'], { stdio: 'ignore' });
-  }
   rmSync(tmp, { recursive: true, force: true });
 }
 process.exit(codigo);
