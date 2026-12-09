@@ -75,6 +75,7 @@ Todos injetam script ou reescrevem o HTML. Isso quebra a CSP com nonce do confer
   - O HTML informativo cacheado fica **sem** limite: o custo dele é da CDN, e isso não prejudica crawlers.
   - Se houver mais regras disponíveis, separar `/api/*` (60/min) de `/*/conferir` (120/min). O conferidor é renderizado por request, e é o caminho caro (docs/18 §2.7 R1).
 - **Na origem:** o rate limit do Traefik em `/api/*` (docs/06 §3.1) continua como segunda camada, com o IP real de §1.4.
+- **Na origem SEM CDN (M-2 do docs/13, 2026-12-09):** a aplicação tem rate limit em memória próprio (`src/lib/security/rate-limit.ts`, conectado em `src/proxy.ts`): **janela fixa por identificador**, 60 req/min por IP por padrão para `/api/` **e** para o conferidor (`/conferir` e `/[loteria]/conferir`), 429 com `Retry-After`; configurável por env (`RATE_LIMIT_API_PER_MINUTE`, `RATE_LIMIT_CONFERIR_PER_MINUTE`; inválido/ausente = padrão conservador 60). O IP só vem de proxy confiável (**`TRUST_PROXY=1`** — com Traefik na frente, definir; sem isso NÃO se confia em `x-forwarded-for` e todos os clientes dividem um único balde anônimo). Páginas informativas **nunca** são limitadas (custo delas é de cache). Varredura periódica descarta janelas expiradas (sem vazamento de memória); **nada é logado** — nem IP bruto, nem aposta (docs/04). **É defesa em PROFUNDIDADE**: quando a CDN existir, o R1 (§5 acima) continua obrigatório e esta camada fica como fallback.
 
 ## 6. Cabeçalhos
 
