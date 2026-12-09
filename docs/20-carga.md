@@ -137,3 +137,18 @@ O lock é um só, do início ao fim (~50 min). Ninguém mais roda build, Playwri
 5. **Compressão na borda ou no proxy (Traefik/Cloudflare), não no Node.** Esta medição foi sem compressão; gzip no processo Node somaria CPU ao mesmo núcleo saturado.
 
 **Pendente:** repetir L2, L3 e L5 **na VPS arm64**, com 2 réplicas e atrás da CDN (§6), quando houver deploy.
+
+### 7.3 Verificação do rate limit (M-2, 2026-12-09, HEAD a6a4634)
+
+Teste manual em loopback, com o build padrão e os limites **default** (sem `RATE_LIMIT_*` e sem `TRUST_PROXY`), sem carga paralela:
+
+- **61 GETs seguidos em `/mega-sena/conferir`:** 60 × 200 e o **61º = 429**. O 429 traz:
+  - a CSP da classe ferramentas **com nonce**;
+  - `Retry-After: 60`;
+  - `X-Frame-Options: DENY`;
+  - `Cache-Control: no-store`.
+- **100 GETs seguidos em `/mega-sena` (informativa):** 100 × 200, nunca 429.
+- **Consequência para a carga:**
+  - Com o default de produção, a L3 (conferidor a 20–150 rps a partir de um IP) agora recebe 429 a partir da 61ª requisição no minuto. É o comportamento desejado na borda e na origem (docs/21 R1).
+  - Para medir capacidade, o runner de teste usa `RATE_LIMIT_*_PER_MINUTE=100000` (Playwright e LHCI, commit deedf39). O default de produção (60/min) não muda.
+  - Os números de §7 foram medidos antes do limitador (HEAD 5e812e3).
