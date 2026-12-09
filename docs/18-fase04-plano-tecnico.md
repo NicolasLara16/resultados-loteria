@@ -365,3 +365,40 @@ O plano e as D57–D62 foram aprovados como **plano**. As ressalvas valem sobre 
 - **X1:** a autorização dos GETs da V1 só vale quando a Etapa 0 fechar e o manager liberar a etapa; o adm-eng pede essa liberação no momento. Regras da V1: 1 req/5 s, só hosts da allowlist e parada em 403/captcha.
 - **X3:** a11y = 1 e SEO = 1. Se a nota oscilar por ruído do ambiente, mede-se em N execuções e vale a **mediana** (N e o desvio registrados no relatório do LHCI).
 - **X6:** a publicação por página é **determinística** (derivada só do registro de fatos + volume + similaridade) e coberta por teste. Página sem fato verificado = 404 e fora do sitemap.
+
+## 9. Etapa H — redução de JS (adm-eng, 2026-12-09)
+
+**Medição do build atual (commit 06b4549, 16 rotas, gzip):**
+
+| Rota | Total gzip (limite D67) | Código próprio (limite D67) |
+|---|---|---|
+| informativo (home) | 132,2 KB (140) | 0 KB (12) |
+| informativo (hub, histórico, as 5 editoriais) | 135,9 KB (140) | 3,7 KB (12) |
+| informativo (concurso) | 136,5 KB (140) | 4,3 KB (12) |
+| institucionais | 132,2 KB (135) | 0 KB (6) |
+| `/conferir` | 142,7 KB (160) | 10,5 KB (30) |
+| `/[loteria]/conferir` | 146,2 KB (160) | 14,0 KB (30) |
+
+Todas as rotas cumprem a D67, inclusive as 5 editoriais novas.
+
+**Tentativas (medidas e revertidas):**
+
+1. **`next/dynamic` no resultado da conferência** (`CheckerResult`, com pré-carregamento na 1ª dezena): o conferidor **subiu** de 146,2 para 147,0 KB. O runtime do carregamento tardio custa mais do que o componente, que divide `Ball`, `Card` e `format` com o resto da página.
+2. **`next/dynamic` no andaime `VolanteBoard`** (D45, nunca renderizado nas 4 modalidades habilitadas): **subiu** para 147,4 KB, pelo mesmo motivo.
+
+**Revisão dos `'use client'` (11 arquivos), todos justificados:**
+
+| Arquivo | Por que precisa ser cliente |
+|---|---|
+| 2 × `error.tsx` | o Next exige que error boundaries sejam cliente |
+| `BetBoard`, `NumberGrid`, `VolanteBoard`, `VolanteGrid`, `VolanteCell`, `ExtrasSelector`, `SeuJogoPanel` | volante e conferência interativos, 100% no navegador |
+| `GameSelector` | rola a modalidade ativa para dentro da vista |
+| `ContestNavGoto` | valida o "Ir para concurso" e anuncia o erro |
+
+O chunk de 3,2 KB comum às rotas `[loteria]` é código do próprio Next, ligado ao `error.tsx` do segmento (fronteira de erro e not-found).
+
+**Conclusão:**
+- O first-load é dominado pelo piso do framework (cerca de 128 KB gzip, D67).
+- O código próprio do portal soma de 0 a 4,3 KB no informativo e de 10,5 a 14 KB no conferidor.
+- Nenhuma redução viável com ganho líquido: o código fica como está.
+- Reavaliar a cada upgrade de Next/React. O `bundle:report` do CI barra regressões.
