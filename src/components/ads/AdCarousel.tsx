@@ -54,7 +54,6 @@ export function AdCarousel({
     return (
       <section
         data-ad-carousel={c.quotaId}
-        role="region"
         aria-roledescription="carrossel"
         aria-label="Destaques comerciais"
       >
@@ -70,7 +69,6 @@ export function AdCarousel({
   // hoje nenhum caminho chega aqui — adsEnabled=false na Fase 04).
   return (
     <section
-      role="region"
       aria-roledescription="carrossel"
       aria-label="Destaques comerciais"
       data-ad-carousel="multi"

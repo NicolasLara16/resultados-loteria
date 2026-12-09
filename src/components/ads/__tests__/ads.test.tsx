@@ -178,7 +178,6 @@ describe('AdCarousel — inativo: 0 bytes de JS (docs/19 §3.5)', () => {
 
   it('2–3 campanhas: estrutura acessível — região, controles 44×44, slides inert/aria-hidden', () => {
     const html = markup(<AdCarousel campaigns={[CAMPANHA, CAMPANHA, CAMPANHA]} adsEnabled />);
-    expect(html).toContain('role="region"');
     expect(html).toContain('aria-roledescription="carrossel"');
     expect(html).toContain('aria-label="Destaques comerciais"');
     expect(html).toContain('aria-pressed="false"'); // botão Pausar
