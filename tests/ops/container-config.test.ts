@@ -123,6 +123,117 @@ describe('deploy/docker-compose.reference.yml (E1)', () => {
   });
 });
 
+/**
+ * Fase 05: compose de BUILD para o Coolify (build pack "Docker Compose").
+ * Doc oficial: https://coolify.io/docs/applications/builds/docker-compose
+ * Afirma as propriedades do reference.yml + as exigidas pelo Coolify
+ * (build só no app, mesma image nos 2 serviços, depends_on, sem ports).
+ */
+describe('deploy/docker-compose.coolify.yml (Fase 05)', () => {
+  const rawCoolifyCompose = readFileSync(
+    join(REPO, 'deploy', 'docker-compose.coolify.yml'),
+    'utf8',
+  );
+  // Só o YAML (linhas sem comentário): os comentários documentam as regras e
+  // podem citar literalmente o que é proibido (ex.: "NUNCA external: true").
+  const coolifyCompose = rawCoolifyCompose
+    .split('\n')
+    .filter((l) => !l.trimStart().startsWith('#'))
+    .join('\n');
+
+  it('dois serviços (app e ingest-worker) com a MESMA image nomeada', () => {
+    expect(coolifyCompose).toMatch(/^  app:/m);
+    expect(coolifyCompose).toMatch(/^  ingest-worker:/m);
+    const images =
+      coolifyCompose.match(/image: 'portal-loterias:\$\{GIT_SHA:-local\}'/g)?.length ?? 0;
+    expect(images).toBe(2);
+  });
+
+  it('build SOMENTE no app, com context ., dockerfile Dockerfile e args de release', () => {
+    expect(coolifyCompose.match(/^    build:$/gm)?.length).toBe(1);
+    expect(coolifyCompose).toMatch(/context: \.$/m);
+    expect(coolifyCompose).toMatch(/dockerfile: Dockerfile$/m);
+    expect(coolifyCompose).toMatch(/SITE_URL: '\$\{SITE_URL:\?/m);
+    expect(coolifyCompose).toMatch(/GIT_SHA: '\$\{GIT_SHA:-unknown\}'/m);
+    expect(coolifyCompose).toMatch(/BUILD_DATE: '\$\{BUILD_DATE:-unknown\}'/m);
+  });
+
+  it('worker depende do app (ordem de build da imagem única), sem condition', () => {
+    expect(coolifyCompose.match(/depends_on:/g)?.length).toBe(1);
+    expect(coolifyCompose).toMatch(/depends_on:\n {6}- app\n/);
+    expect(coolifyCompose).not.toMatch(/service_healthy/);
+  });
+
+  it('NENHUMA porta publicada (M5; Coolify roteia pela aba Domains)', () => {
+    expect(coolifyCompose).not.toMatch(/^\s+ports:/m);
+    expect(coolifyCompose).not.toMatch(/published:/);
+  });
+
+  it('rootfs somente leitura + tmpfs + cap_drop ALL + no-new-privileges nos 2 serviços', () => {
+    expect(coolifyCompose.match(/read_only: true/g)?.length).toBe(2);
+    expect(coolifyCompose.match(/- ALL/g)?.length).toBe(2);
+    expect(coolifyCompose.match(/no-new-privileges:true/g)?.length).toBe(2);
+    expect(coolifyCompose.match(/tmpfs:/g)?.length).toBe(2);
+  });
+
+  it('limites: app 1.0/1g e worker 0.5/256m', () => {
+    expect(coolifyCompose).toMatch(/cpus: '1\.0'/);
+    expect(coolifyCompose).toMatch(/memory: 1g/);
+    expect(coolifyCompose).toMatch(/cpus: '0\.5'/);
+    expect(coolifyCompose).toMatch(/memory: 256m/);
+  });
+
+  it('MESMO volume nomeado app-data em /app/data nos 2 serviços; sem external', () => {
+    expect(coolifyCompose.match(/app-data:\/app\/data/g)?.length).toBe(2);
+    expect(coolifyCompose).toMatch(/^  app-data: \{\}$/m);
+    expect(coolifyCompose).not.toMatch(/external/);
+  });
+
+  it('rede dedicada portal-internal; NUNCA redes/volumes de n8n/PostgreSQL', () => {
+    expect(coolifyCompose).toMatch(/portal-internal/);
+    const lower = coolifyCompose.toLowerCase();
+    for (const proibido of ['n8n', 'postgres', 'external']) {
+      expect(lower, proibido).not.toContain(proibido);
+    }
+  });
+
+  it('SITE_URL obrigatória (${SITE_URL:?}) no ambiente do app (D62)', () => {
+    const envBlock = coolifyCompose.slice(
+      coolifyCompose.indexOf('environment:'),
+      coolifyCompose.indexOf('volumes:'),
+    );
+    expect(envBlock).toMatch(/SITE_URL: '\$\{SITE_URL:\?/);
+    expect(envBlock).toMatch(/SITE_ENV: '\$\{SITE_ENV:-\}'/);
+    expect(envBlock).toMatch(/TRUST_PROXY: '\$\{TRUST_PROXY:-0\}'/);
+  });
+
+  it('NÃO força TZ/DATA_DIR/RATE_LIMIT_* (defaults da imagem do Dockerfile)', () => {
+    expect(coolifyCompose).not.toMatch(/^\s+TZ:/m);
+    expect(coolifyCompose).not.toMatch(/^\s+DATA_DIR:/m);
+    expect(coolifyCompose).not.toMatch(/^\s+RATE_LIMIT_/m);
+  });
+
+  it('SEM ADS_DEBUG_*, BACKUP_* nem NEXT_PUBLIC_ADSENSE_CLIENT (D66/D25)', () => {
+    expect(coolifyCompose).not.toMatch(/ADS_DEBUG_|BACKUP_|NEXT_PUBLIC_ADSENSE_CLIENT/);
+  });
+
+  it('healthchecks: app via /api/health; worker via PROCESSO (daemon não atende HTTP)', () => {
+    expect(coolifyCompose).toMatch(/wget -qO- http:\/\/127\.0\.0\.1:3000\/api\/health/);
+    expect(coolifyCompose).toMatch(/pgrep -f "dist\/cli\/scripts\/ingest\.js daemon"/);
+  });
+
+  it('restart unless-stopped nos 2 serviços; logging rotativo nos 2', () => {
+    expect(coolifyCompose.match(/restart: unless-stopped/g)?.length).toBe(2);
+    expect(coolifyCompose.match(/driver: json-file/g)?.length).toBe(2);
+    expect(coolifyCompose.match(/max-size: '10m'/g)?.length).toBe(2);
+    expect(coolifyCompose.match(/max-file: '3'/g)?.length).toBe(2);
+  });
+
+  it('SEM segredos no arquivo (só referências ${VAR})', () => {
+    expect(coolifyCompose).not.toMatch(/(PASSWORD|TOKEN|SECRET|API_KEY)\s*[:=]\s*['"]?[^\s'"$]/i);
+  });
+});
+
 describe('.env.example (E1) — chaves conferidas por grep em process.env', () => {
   const requiredKeys = [
     'SITE_URL',
