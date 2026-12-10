@@ -31,6 +31,7 @@
 2. **Nada chama a origem**: as páginas regeneram **por tempo** (`revalidate` 60/600/3600). A próxima visita após o `revalidate` re-renderiza **lendo o JSON novo do volume** (cache em memória do service invalida por `mtime`+sha256).
 3. O usuário vê o resultado novo em: **polling do worker (≤ 10 min na janela) + `revalidate` da rota + Edge TTL da CDN** — pior caso home/hub ≈ **12 min** (docs/17 §2.5), concurso ≈ 11 min + edge.
 4. Não existe endpoint de revalidação/purge (D22); purge manual na CDN é manual e fora do app (docs/21 §4).
+5. **Decisão E1 (adm-eng, 2026-12-10):** `experimental.isrFlushToDisk: false` em `next.config.ts` — com o rootfs `read_only` do container, a regeneração ISR fica **só no cache em memória de cada réplica** (50 MB padrão) e nada é gravado em `.next/server/app`; o HTML do build segue lido do disco. Verificado no standalone: `STALE` → `HIT` após o `revalidate`, 0 arquivos alterados e 0 erros no log.
 
 ## 3. A origem nunca consulta a fonte oficial por request
 

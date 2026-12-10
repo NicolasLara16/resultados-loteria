@@ -16,6 +16,12 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   experimental: {
     globalNotFound: true,
+    // E1 (Fase 05): rootfs read_only no container. Sem isto o Next 16 grava as
+    // páginas ISR regeneradas em .next/server/app (somente leitura) e registra
+    // "Failed to update prerender cache" a cada revalidate. Com false a
+    // regeneração fica só no cache em memória (50 MB por réplica); o HTML do
+    // build continua sendo lido do disco. Não usamos fetch cache no render.
+    isrFlushToDisk: false,
   },
 };
 
