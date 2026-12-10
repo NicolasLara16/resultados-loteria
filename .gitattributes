@@ -1,0 +1,17 @@
+# Fim de linha determinístico em TODAS as plataformas (CI Linux + dev Windows).
+#
+# Correção do CI (run 48658898011, ac28cad): sem este arquivo, o
+# `core.autocrlf=true` do dev Windows convertia os bytes das FIXTURES no
+# checkout e os hashes registrados nos `.meta.json` deixavam de bater no
+# Linux (o CI recebia bytes diferentes dos que a captura registrou).
+# A partir daqui o CHECKOUT é byte-exato e independente de `core.autocrlf`:
+#
+# - Fixtures byte-exatas (`-text`): os `.meta.json` registram o sha256 dos
+#   bytes ORIGINAIS capturados da fonte — os corpos HTML da CAIXA
+#   (`*.caixa.json`) têm CRLF e as respostas JSON (`*.guidi.json`,
+#   `*.loteriascaixa.json`) têm LF. Nada converte esses bytes, nunca.
+# - Todo o resto: texto, normalizado para LF no repositório e no checkout.
+* text=auto eol=lf
+*.caixa.json -text !eol
+*.guidi.json -text !eol
+*.loteriascaixa.json -text !eol
