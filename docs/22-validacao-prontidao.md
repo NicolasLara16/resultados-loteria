@@ -1,0 +1,97 @@
+# 22 — Validação de prontidão (Fase 05, E0)
+
+> Responsável: **op-logica** · 2026-12-10 · HEAD base `753df41` (Fase 04 fechada; Fase 05 onda 1).
+> Matriz de validação COM EVIDÊNCIAS (comando/arquivo/commit/resultado). Regra da última coluna: **qualquer CRÍTICO bloqueia o lançamento**; PARCIAL exige o item do checklist de go-live (`docs/21 §9`) correspondente.
+> Evidências "HOMOLOGAÇÃO" só podem ser provadas no ambiente de publicação (VPS + CDN): não são executáveis nesta máquina (docs/18 §2.7, docs/21 §9).
+
+## 1. Modalidades (`listEnabled()`: Mega-Sena, Lotofácil, Quina, Lotomania)
+
+| Verificação | Evidência (comando/arquivo/commit) | Resultado | Severidade |
+|---|---|---|---|
+| Regras e conferência (oráculo) | `npx vitest run src/lotteries` (check.ts analítico vs `expandBet`, docs/07 §14 T1–T28; `src/lotteries/**/__tests__/`) | OK — parte dos 1028 testes (§4) | — |
+| Fixtures oficiais reais por modalidade | `tests/fixtures/<id>/*.caixa.json` + `.meta.json` (megasena 3084, quina 7164, lotofacil 3826, lotomania 2997/2990/2999-3000 via backfill real) | OK | — |
+| Varredura de consistência (adapt + assertConsistency em TODAS as fixtures habilitadas) | `src/lotteries/core/__tests__/fixtures-sweep.test.ts` (D71) | OK — 4/4 modalidades passam | — |
+| Casos oficiais do docs/07 §14 | `npx vitest run src/lotteries` — T1–T28 (docs/07 §14, corrigidos na §12) | OK | — |
+| Rateio e prêmios do payload real (D20: nunca calcular por percentual) | testes de adapter por modalidade (ex.: `lotomania/__tests__/adapter.test.ts` — 2997/2990/2999-3000) | OK | — |
+| Escalada: **bloqueante se qualquer modalidade habilitada tiver regra inconsistente** | varredura acima | **nenhum CRITICO** | — |
+
+## 2. Atualização automática (docs/17; tick/daemon; A1–A6)
+
+| Verificação | Evidência | Resultado | Severidade |
+|---|---|---|---|
+| CLI compila e roda (A1) | `npx tsc -p tsconfig.cli.json --noEmit` = 0 erros; `tests/unit/cli-packaged.test.ts` + `tests/unit/cli-tick.test.ts` executam o JS compilado | OK | — |
+| Planejador puro (A3, D53/D54) | `src/data/__tests__/schedule.test.ts` (31 testes, relógio/RNG injetados) | OK | — |
+| Status por modalidade (A4, D55) | `src/data/__tests__/status.test.ts` + `DrawService.getStatus` + `/api/health` (memo 5 s) | OK | — |
+| tick/daemon + fila global + D69 (parada anti-bot) + teto N=50 (D70) + persistência incremental (D71) | `tests/unit/tick.test.ts` (17), `src/data/__tests__/net.test.ts` (10) | OK | — |
+| **Backfill real executado pelo manager** (D36 liberado; janelas de 49-50) | `docs/00 D71`; manager: "Lotomania 2951-3000, 50 completos, verify.ok nas 4 modalidades, 0 lacunas" (após a correção 2990) | OK (comprovado em 2026-12-09) | — |
+| Limitação conhecida | docs/17 §6.1: janela do backfill deve ser adjacente/contida (guarda `backfill.janela_nao_adjacente`, exit 64) | registrado (não bloqueia; solução proposta em backlog) | BAIXA |
+| Agendador ativo em produção (daemon ou Scheduled Task) | docs/17 §6; `deploy/docker-compose.reference.yml` (E1) | **HOMOLOGAÇÃO** (provar o 2º serviço rodando e `status.json` atualizando) | MÉDIA se ausente |
+| Dados reais frescos em produção (`/api/health` ≠ `unknown`) | `GET /api/health` no alvo | **HOMOLOGAÇÃO** | MÉDIA |
+
+## 3. Fidelidade vs. fontes oficiais (V1/V2)
+
+| Verificação | Evidência | Resultado | Severidade |
+|---|---|---|---|
+| Fatos verificados com registro por fato (V1) | `docs/07 §15` (factId, sourceUrl, data, trecho) — copy cita `factId` (D64); validador Zod rejeita fato inexistente | OK | — |
+| Amostragem V2 (auditor-seg) | `docs/13` (seções V2): 5 GETs oficiais na época retornaram 200; V2-M1/V2-M2 **FECHADOS**; fidelidade editorial "OK na amostra V2 e no código" (auditoria M) | OK (sem GET novo nesta rodada) | — |
+| Recapture confirmatória das fontes | **NÃO executada nesta rodada** (nenhum GET autorizado na Fase 05). Se o manager julgar necessário, os URLs são os do docs/01 §7 (mesmos das V1: páginas oficiais das modalidades) — **pedir autorização antes** | BLOQUEADO por autorização (não é bloqueante: V2 fechou sem divergência) | — |
+| Lista dos 80 times do coração (F7) | **BLOQUEADO**: página de downloads da CAIXA responde **302 → ela mesma** (parede de sessão/anti-bot; 2 GETs, docs da F7). Sem lista, Timemania com `extra.id = 0` (D50) e conferência por time bloqueada — por isso a Timemania segue `enabled: false` (D34) e NÃO está em `listEnabled()` | BLOQUEADO (não bloqueia o lançamento: modalidade fora do escopo habilitado) | BAIXA |
+| Payload parcial em noite de sorteio (F8) | **BLOQUEADO**: requer captura ao vivo entre 20h-21h30 BRT (nunca autorizada/executada) | BLOQUEADO (não bloqueia: heurística `parcial` é fail-closed e rejeita formato desconhecido) | BAIXA |
+| Preço Super Sete / Federal, rateios em % não conferidos, dias/horários de sorteio (X2) | docs/18 §8.3: **fora das páginas** até V1 confirmar | BLOQUEADO (não publicável; não bloqueia) | — |
+| Escalada: **CRITICO se resultado exibido divergir da fonte oficial** | validação resultados × oficial feita pelo manager no fechamento da Fase 04 (gate Etapa 0) | **nenhum CRITICO conhecido** | — |
+
+## 4. Conferidores
+
+| Verificação | Evidência | Resultado | Severidade |
+|---|---|---|---|
+| Conferência individual e múltipla (analítica, D14) | `npx vitest run src/lotteries` (check/combinatorics/oráculo) | OK | — |
+| Casos limite de aposta (T5, T8, T26-T28, Mega 6-20 dezenas etc.) | docs/07 §14 corrigidos; testes de regras por modalidade | OK | — |
+| Privacidade da aposta (nunca sai do navegador) | sentinela E2E `tests/e2e/sentinela-aposta.spec.ts` (`/conferir` e `/[loteria]/conferir` para as 4 habilitadas; rede/URL/console/storage) — rodar com Playwright (`.gate.lock`, DATA_DIR=.data-e2e) | OK na última execução da fase (reexecutar no gate final) | — |
+| Aposta-espelho Lotomania (D48) | `getMirrorForClient` + regras (testes em `lotomania/__tests__/rules.test.ts`) | OK | — |
+| Timemania bloqueada sem lista (D50: `extra.id === 0` → RangeError) | testes de rules da Timemania | OK (modalidade desabilitada) | — |
+
+## 5. SEO / responsivo / a11y
+
+| Verificação | Evidência | Resultado | Severidade |
+|---|---|---|---|
+| Metadata/JSON-LD por rota (B) | `src/lib/seo/**` (31 testes; tabelas por `listEnabled()`; escape `<>&`/U+2028/2029; D59/D63) | OK | — |
+| Sitemap particionado, robots, canonical (C/A) | `src/app/__tests__/sitemap.test.ts`, `robots.test.ts` (D58/D35/D62) | OK | — |
+| a11y (axe; alvos ≥ 44px, MV2-01..04) | specs E2E de acessibilidade + `docs/19` §MV2 (correções commitadas); rodar no gate final | OK (última execução) | — |
+| Lighthouse (perf/a11y/SEO) | docs/20 §7.1: perf mobile **0,94** ≥ 0,90 (hub Lotomania = maior TBT ~280 ms, backlog item 4 do checklist docs/21 §9); SEO = 1 / a11y = 1 nas indexáveis (X3) — **rodar LHCI no alvo** | PARCIAL: provado local; **HOMOLOGAÇÃO** atrás da CDN | MÉDIA |
+| Responsivo (mobile 360/375/768, paisagem) | docs/19 MV2-01..04 implementadas (commits M1-M3, 370e73a/8530b3f/4fca163); E2E visual | OK | — |
+
+## 6. Testes (rodados AGORA, HEAD `753df41`, 2026-12-10)
+
+| Verificação | Comando | Resultado real |
+|---|---|---|
+| Suíte completa | `npx vitest run --testTimeout=30000` | **1028/1028 passando em 80 arquivos** (exit 0) |
+| Tipos | `npm run typecheck` (`tsc --noEmit`) | **0 erros** |
+| Estilo | `npm run format:check` + `npm run lint` | OK / OK |
+| CLI compilada | `npx tsc -p tsconfig.cli.json --noEmit` | 0 erros (e smoke embutido no Dockerfile) |
+
+## 7. Vulnerabilidades (rodado AGORA)
+
+| Verificação | Comando | Resultado real | Severidade |
+|---|---|---|---|
+| Gate D25 (alto/crítico bloqueante) | `npm run audit:gate` | **OK** ("nenhum alto/crítico fora das exceções dev-only vigentes"; overrides `cross-spawn` 7.1.2 / `ws` 8.23.2, allowlist VAZIA) | — |
+| Produção | `npm audit --omit=dev --audit-level=moderate` | **0 vulnerabilidades** | — |
+| Dev moderados restantes | `npm audit` | 4 moderados + 1 low (glob/rimraf/chrome-launcher via @lhci e minimatch via typescript-estree) — não bloqueiam o gate (D25: só high/critical); a "correção" sugerida seria downgrade major do @lhci | BAIXA |
+
+## 8. Container / deploy (E1, desta onda)
+
+| Verificação | Evidência | Resultado | Severidade |
+|---|---|---|---|
+| Configuração da imagem/compose validada por teste | `tests/ops/container-config.test.ts` (E1: usuário não-root, HEALTHCHECK, sem ARG de segredo, limites de recursos, read_only/tmpfs, cap_drop) | OK | — |
+| Build multi-arch (D68) e LHCI/Playwright no alvo | adm-eng (revisão/build pós-E1); **HOMOLOGAÇÃO** | MÉDIA |
+
+## 9. Itens SOMENTE HOMOLOGAÇÃO (resumo — docs/21 §9)
+
+1. Headers finais na borda: HSTS, cache/bypass (D61), Host/SITE_URL (D62), CSP intacta (auditoria M "PARCIAL no deploy").
+2. Carga: repetir L2/L3/L5 atrás da CDN com 2 réplicas (D72) vs metas docs/18 §2.7.
+3. Rate limit efetivo na borda + origem (429 na 61ª por IP) — verificado localmente no estático (docs/20 §7.3), HTTP dinâmico no alvo.
+4. Backup/restore real do volume (docs/25) e monitoramento (docs/24) ativos.
+5. Certificado válido (Let's Encrypt/Certificado de origem) e origem fechada às faixas da CDN (docs/21 §1).
+
+## 10. Veredito
+
+**Nenhum item CRITICO aberto nesta matriz** (regra: CRITICO bloqueia lançamento). Bloqueios reais restantes são do checklist de go-live (docs/21 §9/D72): CDN + réplicas + carga repetida, borda provada e gate de dono. Itens BLOQUEADO desta matriz são de escopo não-habilitado (F7/F8/Timemania) ou dependem de autorização de GET — nenhum impede o lançamento das 4 modalidades habilitadas.
