@@ -1,4 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
@@ -55,10 +58,24 @@ test.describe('homologação (SITE_ENV=staging): noindex em runtime (E2)', () =>
   const ORIGEM = `http://127.0.0.1:${PORTA}`;
 
   let servidor: ChildProcess | null = null;
+  let copia: string | null = null;
 
   test.beforeAll(async () => {
-    servidor = spawn(process.execPath, ['.next/standalone/server.js'], {
-      cwd: process.cwd(),
+    // COPIA do standalone: o cache ISR é por diretório e o servidor principal
+    // (SITE_URL=:3000) escreve HTML com o canonical do build nele — sem cópia
+    // própria, o staging servia HTML de outra env (mesmo isolamento do
+    // momento B dos anúncios).
+    copia = mkdtempSync(join(tmpdir(), 'standalone-homolog-'));
+    cpSync(join('.next', 'standalone'), copia, { recursive: true });
+    // O cache ISR copiado contém entradas geradas no BUILD (SITE_URL do build
+    // — canonical :3000) em DOIS lugares: `.next/cache` e o route-cache do
+    // Turbopack em `.next/server/route-cache`; sem limpá-los, o staging serve
+    // HTML de outra env até a revalidação. A cópia não tem dono ainda: é
+    // seguro apagar. O hub é dinâmico e regenera com a env do runtime.
+    rmSync(join(copia, '.next', 'cache'), { recursive: true, force: true });
+    rmSync(join(copia, '.next', 'server', 'route-cache'), { recursive: true, force: true });
+    servidor = spawn(process.execPath, [join(copia, 'server.js')], {
+      cwd: copia,
       env: {
         ...process.env,
         PORT: String(PORTA),
@@ -89,6 +106,17 @@ test.describe('homologação (SITE_ENV=staging): noindex em runtime (E2)', () =>
     }
     if (servidor && servidor.exitCode === null) servidor.kill('SIGKILL');
     servidor = null;
+    if (copia) {
+      for (let i = 0; i < 10; i++) {
+        try {
+          rmSync(copia, { recursive: true, force: true });
+          break;
+        } catch {
+          await new Promise((r) => setTimeout(r, 200)); // Windows: arquivo ainda preso
+        }
+      }
+      copia = null;
+    }
   });
 
   test('X-Robots-Tag noindex, nofollow, noarchive em TODAS as respostas', async () => {

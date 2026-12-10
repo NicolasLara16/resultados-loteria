@@ -130,6 +130,7 @@ Modo de homologação por **RUNTIME**: a única env nova é `SITE_ENV` (valores:
 Notas operacionais:
 
 - O header `X-Robots-Tag` é a proteção primária (vale para HTML, JSON e até 429); robots/sitemap são defesa em profundidade.
+- Páginas pré-renderizadas/ISR carregam o `canonical` do **build** até a revalidação (o HTML é gerado com a `SITE_URL` do build). Em uma execução de staging real, construa a imagem com a `SITE_URL` de staging (build-arg existente) — ou aceite o canonical do build até o primeiro revalidate. O `X-Robots-Tag`/`robots.txt` protegem a indexação independentemente disso.
 - Em staging, `/robots.txt` e `/sitemap.xml` saem com `Cache-Control: no-store` — a CDN (quando existir) não deve cachear nada de homologação; ideal é o subdomínio de staging ficar **fora** das Cache Rules (C5) e, se possível, atrás de acesso restrito na borda.
 - Em produção `SITE_ENV` **não existe no ambiente** — testes provam os dois modos (unitários em `src/lib/site-env.test.ts` + `headers.test.ts`; E2E em `tests/e2e/homologacao.spec.ts`, um servidor auxiliar por modo).
 - Segurança: `SITE_ENV` é público por natureza (header visível); nunca colocar segredos nessa env nem usá-la para outra finalidade.
