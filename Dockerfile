@@ -36,13 +36,26 @@ FROM ${NODE_IMAGE} AS runner
 WORKDIR /app
 # D62: a mesma origem do build (o servidor recusa subir sem ela; instrumentation.ts).
 ARG SITE_URL
+# E1 (Fase 05): identificação de release — build-args pelo CI/adm-eng:
+#   docker build --build-arg GIT_SHA=$(git rev-parse HEAD) \
+#                --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) ...
+# Vão para labels OCI e ENV (o /api/health expõe "release"; não é sensível:
+# hash público do commit e data UTC do build). O dono/monitor correlaciona
+# release × resultado (docs/24).
+ARG GIT_SHA=unknown
+ARG BUILD_DATE=unknown
+LABEL org.opencontainers.image.title="portal-loterias" \
+      org.opencontainers.image.revision=${GIT_SHA} \
+      org.opencontainers.image.created=${BUILD_DATE}
 ENV SITE_URL=${SITE_URL} \
     NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000 \
     HOSTNAME=0.0.0.0 \
     DATA_DIR=/app/data \
-    TZ=America/Sao_Paulo
+    TZ=America/Sao_Paulo \
+    GIT_SHA=${GIT_SHA} \
+    BUILD_DATE=${BUILD_DATE}
 
 # Diretórios graváveis (D12/D23): dados (volume) e cache do ISR. O resto é
 # somente leitura em produção (read-only rootfs no Coolify/Docker).

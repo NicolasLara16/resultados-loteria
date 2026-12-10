@@ -6,10 +6,12 @@ data
 .git
 .github
 docs
+deploy
 graphify-out
 tests
 playwright-report
 test-results
+evidencias
 *.log
 .env
 .env.*

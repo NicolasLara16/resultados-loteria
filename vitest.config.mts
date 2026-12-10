@@ -13,7 +13,12 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'tests/unit/**/*.test.ts'],
+    include: [
+      'src/**/*.test.ts',
+      'src/**/*.test.tsx',
+      'tests/unit/**/*.test.ts',
+      'tests/ops/**/*.test.ts',
+    ],
     exclude: ['node_modules/**', '.next/**', 'tests/e2e/**'],
     // Cobertura só com `npm run test:coverage` (docs/14 §4.1: meta ≥ 95% em
     // src/lotteries/**, medida pelo adm-eng no fechamento de cada ciclo).

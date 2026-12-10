@@ -30,6 +30,13 @@ export interface HealthBody {
   status: 'ok' | 'degraded';
   data: Record<string, HealthPerLottery>;
   time: string;
+  /**
+   * E1 (Fase 05): identificação de release da IMAGEM (`GIT_SHA`/`BUILD_DATE`
+   * via Dockerfile ENV/labels OCI). `null` fora da imagem (dev/testes). Não é
+   * sensível: hash público do commit e data UTC do build (correlação
+   * release × resultado, docs/24). Nunca expõe caminho/host/segredo.
+   */
+  release: { gitSha: string; buildDate: string } | null;
 }
 
 /** Memo em processo (revisão adm-eng): TTL de 5 s em produção. */
@@ -83,6 +90,10 @@ export function createHealthHandler(options: HealthHandlerOptions = {}): () => P
       status: degraded ? 'degraded' : 'ok',
       data,
       time: new Date(nowMs).toISOString(),
+      release:
+        process.env.GIT_SHA && process.env.BUILD_DATE
+          ? { gitSha: process.env.GIT_SHA, buildDate: process.env.BUILD_DATE }
+          : null,
     };
     memo = { expiresAtMs: nowMs + ttlMs, body };
     return Response.json(body, { headers: { 'Cache-Control': 'no-store' } });

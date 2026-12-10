@@ -1,0 +1,132 @@
+# deploy/docker-compose.reference.yml — E1 (Fase 05, 2026-12-10)
+#
+# REFERÊNCIA de execução dos 2 serviços do portal em produção (docs/17 §6,
+# D22/D52, docs/18 §2.5/§2.7, docs/21 §9/D72, docs/26). O DONO aplica no
+# Coolify (stack/Docker Compose) ou via `docker compose -f ... up -d`.
+#
+# PRINCÍPIOS (não negociáveis):
+# - NENHUMA porta publicada no host: o app só fala com o proxy de borda
+#   (Coolify/Traefik) pela rede dedicada `portal-internal` (docs/08 M5);
+# - NÃO referenciar redes/volumes de outros serviços já rodando na VPS
+#   (automatizações/banco de terceiros) — stack isolada, `name:` próprio;
+# - mesma IMAGEM para app e ingest-worker (D52: command override do worker);
+# - mesmo volume DATA_DIR (D23: lock de modalidade garante 1 escritor);
+# - rootfs somente leitura, cap_drop ALL, no-new-privileges, limites de
+#   recursos e logging com rotação (docs/18 §2.7: container web ≤ 2 GB,
+#   daemon 256 MB);
+# - SEM segredos neste arquivo: o dono define no cofre do Coolify/env e
+#   referencia por variável (${SITE_URL} etc. — .env.example lista as chaves).
+#
+# Build: multi-arch (D68) é do adm-eng:
+#   docker buildx build --platform linux/amd64,linux/arm64 \
+#     --build-arg SITE_URL=https://<dominio> \
+#     --build-arg GIT_SHA=$(git rev-parse HEAD) \
+#     --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
+#     -t <registry>/<dono>/portal-loterias:<tag> --push .
+# Este arquivo só EXECUTA a imagem pronta (APP_IMAGE definida pelo dono).
+
+name: portal-loterias
+
+services:
+  app:
+    image: '${APP_IMAGE:? defina APP_IMAGE (ex.: registry/dono/portal-loterias:tag)}'
+    restart: unless-stopped
+    # Nenhuma porta publicada (M5): só a rede dedicada do proxy.
+    environment:
+      # D62: origem canônica https (obrigatória; o servidor recusa subir sem)
+      SITE_URL: '${SITE_URL:? defina SITE_URL https://}'
+      DATA_DIR: /app/data
+      TZ: America/Sao_Paulo
+      # M-2 (rate limit da origem): 60 req/min por IP é o padrão; ajuste aqui
+      RATE_LIMIT_API_PER_MINUTE: ${RATE_LIMIT_API_PER_MINUTE:-60}
+      RATE_LIMIT_CONFERIR_PER_MINUTE: ${RATE_LIMIT_CONFERIR_PER_MINUTE:-60}
+      # M-2: SÓ com a borda sobrescrevendo/removendo x-forwarded-for e a
+      # origem inalcançável direto (docs/21 §5; condição de go-live D72)
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      # E1: release visível no /api/health (o CI injeta; não é sensível)
+      GIT_SHA: ${GIT_SHA:-unknown}
+      BUILD_DATE: ${BUILD_DATE:-unknown}
+    volumes:
+      - app-data:/app/data
+      - app-isr-cache:/app/.next/cache
+    tmpfs:
+      - /tmp:size=64m,mode=0700,uid=1000,gid=1000
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3000/api/health >/dev/null || exit 1']
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    ulimits:
+      nofile:
+        soft: 256
+        hard: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+    networks:
+      - portal-internal
+    # docs/18 §2.7: container web ≤ 2 GB; CPU 2.0 (VPS Ampere 2 OCPU, 1ª réplica)
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 1g
+
+  ingest-worker:
+    image: '${APP_IMAGE:? defina APP_IMAGE}'
+    # D52/D22: ingestão EXCLUSIVAMENTE por CLI, sem endpoint HTTP; command
+    # override do MESMO serviço de imagem; alternativa: `tick --all` via cron
+    # (docs/17 §6.2 — escolha de deploy registrada).
+    command: ['node', 'dist/cli/scripts/ingest.js', 'daemon']
+    restart: unless-stopped
+    # SEM porta (nem interna relevante): o worker não atende HTTP.
+    environment:
+      DATA_DIR: /app/data
+      TZ: America/Sao_Paulo
+    volumes:
+      - app-data:/app/data
+    tmpfs:
+      - /tmp:size=32m,mode=0700,uid=1000,gid=1000
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # O HEALTHCHECK da imagem testa HTTP:3000 — o daemon não atende HTTP.
+    # Sobrescreve por verificação de PROCESSO (busybox pgrep existe no alpine).
+    healthcheck:
+      test: ['CMD-SHELL', 'pgrep -f "dist/cli/scripts/ingest.js daemon" >/dev/null || exit 1']
+      interval: 60s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+    networks:
+      - portal-internal
+    # docs/18 §2.7: daemon 256 MB
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256m
+
+networks:
+  portal-internal:
+    driver: bridge
+    # NÃO declara networks externas: não toca nas redes de outros serviços.
+
+volumes:
+  app-data: {}
+  app-isr-cache: {}
