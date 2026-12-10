@@ -10,6 +10,9 @@ export function Footer() {
           Site independente, sem vínculo com a CAIXA. O comprovante oficial de qualquer prêmio é o
           bilhete impresso em casa lotérica credenciada.
         </p>
+        <p className="mt-2 text-sm text-text-muted">
+          Loterias da CAIXA são vedadas a menores de 18 anos. Aposte com responsabilidade.
+        </p>
         <ul className="mt-3 flex flex-wrap gap-x-2 gap-y-2">
           {[
             ['/', 'Início'],
