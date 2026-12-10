@@ -102,3 +102,28 @@
 - **Rodada 2 (`30660a1`+/`707b14a`+):** monitor com PAYLOAD_FILE 0600, payload não-vazio antes do POST, URL escapada na config do curl; backup exigindo as 4 modalidades habilitadas (sincronizado com restore.sh) e fail-closed sem par/hash (nunca publica tar); chmod falho aborta.
 
 Os testes dos scripts foram executados nesta onda (rodada 1: 10 casos; rodada 2: 7 casos, ambos em `.tmpdebug`) e **documentados nos commits** — mas a **revalidação independente do auditor-seg NÃO aconteceu** (reauditoria `ffe200d` apontou residuais; reauditoria `499525e` apontou os 4 itens corrigidos nesta rodada). **A liberação de E6/E9/E0 depende da CONFERÊNCIA do auditor-seg** — não está liberada ainda. Os riscos de **homologação** (borda, carga, rate limit dinâmico) continuam em docs/21 §9.
+
+## 11. Validação Docker local (Fase 05 passo 2, adm-eng, 2026-12-10)
+
+Docker Desktop 4.88.1 (engine 29.7.2), máquina de desenvolvimento (12 CPUs). Tudo com prefixo `p05-`, porta só em `127.0.0.1:38080`, volume novo `p05-data` com **cópia** de `.data-e2e` (nunca `.data/`). Containers, redes e volumes do dono (n8n, backend, PostgreSQL) não foram tocados: baseline de `docker ps -a`/`network ls`/`volume ls` igual antes e depois. Tudo o que foi criado foi removido no fim.
+
+| # | Prova | Comando (resumo) | Resultado |
+|---|---|---|---|
+| 1 | Build multi-arch | `docker buildx build --builder p05-builder --platform linux/amd64,linux/arm64 --build-arg SITE_URL=https://homologacao.invalid --build-arg GIT_SHA=… --build-arg BUILD_DATE=…` | **OK** em 729 s (arm64 por QEMU; guarda da CLI exit 64 nas 2 arquiteturas). Imagem: **357 MB** em disco / **~89 MB** comprimida (amd64 e arm64). `node` arm64 roda (`process.arch=arm64`, v22.23.5). Labels OCI com revisão e data |
+| 1a | Defeito achado | o 1º build falhou: `.dockerignore` excluía `tests/`, mas o typecheck do `next build` compila `src/**/__tests__` que importam `tests/support` | corrigido (`!tests/support`, `29b9119`) |
+| 2 | Subida em loopback | compose de referência adaptado (read_only, tmpfs `/tmp` e `/app/.next/cache`, cap_drop ALL, no-new-privileges, 1 CPU/1 GB, nofile 8192, json-file 10m×3) | app **healthy**; worker sobe com `network_mode: none` |
+| 3 | `/api/health` | `curl 127.0.0.1:38080/api/health` | 200; `release.gitSha`/`buildDate` = build-args (o `status: degraded` é do snapshot antigo) |
+| 3 | Não-root e rootfs | `docker exec p05-app id`; `touch /app/x`, `/app/.next/server/x`, `/app/data/…`, `/tmp/x`, `/app/.next/cache/x` | uid 1000 (node); rootfs e `.next/server` = *Read-only file system*; `/app/data`, `/tmp` e `.next/cache` graváveis; `/app/data` node:node 0750 |
+| 3 | ENV | `env` no container | sem segredo (só SITE_URL, DATA_DIR, TZ, NODE_*, PORT, HOSTNAME, RATE_LIMIT_*, TRUST_PROXY, SITE_ENV, GIT_SHA, BUILD_DATE) |
+| 3 | `docker inspect` | CapDrop/SecurityOpt/ReadonlyRootfs/NanoCpus/Memory/LogConfig/PortBindings | `[ALL]`, `no-new-privileges:true`, `true`, 1e9, 1 GiB, json-file 10m/3, só `127.0.0.1:38080` |
+| 3 | ISR com read_only | `/mega-sena` e `/historico`: MISS → HIT → (65 s) STALE → HIT | regenera; **0** linhas `EROFS`/`Failed to update prerender cache`/`error` no log (D: `isrFlushToDisk=false`, docs/23 §2) |
+| 3 | `SITE_ENV` | sem a env / com `SITE_ENV=staging` | sem `X-Robots-Tag` / `noindex, nofollow, noarchive` em informativo, conferidor, API e robots (`Disallow: /`) |
+| 3 | Rate limit (padrão 60) | GETs seguidos em `/mega-sena/conferir` | 429 com CSP nonce, `Retry-After`, `X-Frame-Options: DENY`, `no-store`; `/mega-sena` 70×200. O 429 veio na **60ª**: sem `TRUST_PROXY` todos os clientes e as classes API+conferidor dividem o balde `anon`, e o healthcheck do container (`/api/health`) consumiu 1 — reforça a condição de go-live `TRUST_PROXY=1` com borda (docs/21 §5) |
+| 3 | Worker | `pgrep -f "…ingest.js daemon"` | comando do healthcheck OK. O daemon **tentou** o catch-up (snapshot antigo): DNS `EAI_AGAIN` para os hosts da CAIXA e comunitários, **nenhum pacote saiu** (`network_mode: none`); o worker foi parado em seguida |
+| 4 | k6 (`grafana/k6:2.4.0`, digest `sha256:d41bb79c…`) | recusas com `--network none` | CAIXA (`servicebus2.caixa.gov.br`, `LOTERIAS.CAIXA…:443`), caminho, credenciais, `ftp://`, BASE_URL vazia e 1000 sem flag: **todas recusadas**, sem requisição. `k6 inspect` OK nos 6 cenários |
+| 4a | Defeito achado | k6 2.4.0 **não tem `URL` global**: `baseUrlObrigatoria` recusava qualquer BASE_URL | parse por regex (`29b9119`/`cf9448b`) |
+| 4b | Defeito achado | `cenario-origem.js`: `setup()` dorme 61 s e o `setupTimeout` padrão é 60 s → o cenário nunca rodava | `setupTimeout: '120s'` (commit desta seção) |
+| 4 | abortOnFail | conferidor contra o app com limite 60 | 429 → `http_req_failed` cruzou → **abortado** (rc 99, 23 s), resumo JSON gravado |
+| 4 | Ensaio reduzido (RATE_LIMIT_*=100000 só aqui) | cache 50 e 100 VUs; recentes 50; conferidor 50 VUs/60 s; pico 100 VUs/60 s; Virada 50 VUs/30 s; origem 100 VUs/60 s | todos executam e gravam o JSON. Sanidade (NÃO é capacidade; máquina ≠ VPS, container com 1 CPU): cache-100 p50 91 / p95 205 / p99 284 ms; recentes-50 p95 207; conferidor p95 1.608 ms; origem p50 341 / p95 545 / p99 713 ms, 0 erros. Cache/recentes/conferidor/pico/Virada **abortaram pelo threshold de p95** (comportamento esperado do STOP). 0 erros HTTP em todos; container sem restart/OOM; RSS máx. ~111 MiB |
+
+**Não provado aqui:** execução nativa em arm64 (só emulada, e só o `node`); 2 réplicas; a borda (CDN/Traefik, `TRUST_PROXY=1`); capacidade da VPS (k6 na homologação, docs/28); o worker com rede de verdade.

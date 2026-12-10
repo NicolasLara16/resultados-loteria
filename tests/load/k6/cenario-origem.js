@@ -44,6 +44,8 @@ export const options = opcoesBase({
   // p95 solto: regeneração é CARA por natureza; o aceite L4 é "sem pico de
   // erro" + regenerações contadas (1 por rota) no log do container.
   thresholds: thresholdsDe(5000, 0.001),
+  // O setup() espera 61 s; o padrão do k6 (60 s) abortava sempre o cenário.
+  setupTimeout: '120s',
   scenarios: {
     tempestade_revalidacao: {
       executor: 'ramping-vus',
