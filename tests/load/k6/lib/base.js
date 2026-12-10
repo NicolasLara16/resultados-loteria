@@ -39,7 +39,9 @@ export function baseUrlObrigatoria(env) {
   }
   const origem = /^https?:\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\])(:\d{1,5})?\/?$/i.exec(bruta);
   if (!origem) {
-    throw new Error('BASE_URL deve ser só a origem (sem caminho, query, fragmento ou credenciais).');
+    throw new Error(
+      'BASE_URL deve ser só a origem (sem caminho, query, fragmento ou credenciais).',
+    );
   }
   const host = origem[1].toLowerCase();
   for (const proibido of HOSTS_PROIBIDOS) {
