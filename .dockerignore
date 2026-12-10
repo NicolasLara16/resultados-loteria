@@ -17,6 +17,8 @@ docs
 deploy
 graphify-out
 tests
+# o typecheck do next build compila src/**/__tests__, que importam tests/support
+!tests/support
 playwright-report
 test-results
 evidencias

@@ -27,19 +27,21 @@ export function baseUrlObrigatoria(env) {
         'A carga nunca é dirigida a um host fora do alvo declarado.',
     );
   }
-  let url;
-  try {
-    url = new URL(bruta);
-  } catch {
+  // O runtime do k6 NÃO tem `URL` global (validação Docker local, k6 2.4.0):
+  // parse por regex — só esquema http(s), host e porta opcional.
+  const esquema = /^([a-z][a-z0-9+.-]*):\/\//i.exec(bruta);
+  if (!esquema) {
     throw new Error(`BASE_URL inválida (${bruta}): use uma origem http(s) sem caminho.`);
   }
-  if (url.pathname !== '/' || url.search !== '' || url.hash !== '') {
-    throw new Error('BASE_URL deve ser só a origem (sem caminho, query ou fragmento).');
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+  const protocolo = esquema[1].toLowerCase();
+  if (protocolo !== 'http' && protocolo !== 'https') {
     throw new Error('BASE_URL deve usar http(s).');
   }
-  const host = url.hostname.toLowerCase();
+  const origem = /^https?:\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\])(:\d{1,5})?\/?$/i.exec(bruta);
+  if (!origem) {
+    throw new Error('BASE_URL deve ser só a origem (sem caminho, query, fragmento ou credenciais).');
+  }
+  const host = origem[1].toLowerCase();
   for (const proibido of HOSTS_PROIBIDOS) {
     if (host.includes(proibido)) {
       throw new Error(

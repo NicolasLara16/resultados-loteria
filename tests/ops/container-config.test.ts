@@ -183,6 +183,8 @@ describe('.dockerignore (E1)', () => {
     ]) {
       expect(content, item).toMatch(new RegExp(`^${item.replace('.', '\\.')}$`, 'm'));
     }
+    // tests/support volta: src/**/__tests__ importam e o next build faz typecheck
+    expect(content).toMatch(/^!tests\/support$/m);
     // .env.example entra (documentação de chaves), .env NUNCA:
     expect(content).toMatch(/^!\.env\.example$/m);
   });
