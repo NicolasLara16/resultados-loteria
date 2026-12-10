@@ -3,6 +3,8 @@
  * Módulo puro (sem dependência de Next) para ser testado em unidade.
  */
 
+import { isStagingEnv, STAGING_ROBOTS_HEADER_VALUE } from '@/lib/site-env';
+
 export type RouteClass = 'informativo' | 'ferramentas' | 'api';
 
 /** `/conferir` e `/<loteria>/conferir` (com ou sem barra final) são ferramentas. */
@@ -111,12 +113,24 @@ export interface SecurityHeaders {
 
 export function securityHeaders(
   routeClass: RouteClass,
-  opts: { nonce?: string; isDev: boolean },
+  opts: {
+    nonce?: string;
+    isDev: boolean;
+    /** Injetável nos testes; por padrão lê o processo (SITE_ENV, docs/21 §10). */
+    env?: Record<string, string | undefined>;
+  },
 ): SecurityHeaders {
+  const env = opts.env ?? process.env;
   const common: SecurityHeaders = {
     'X-Content-Type-Options': 'nosniff',
     'Permissions-Policy': PERMISSIONS_POLICY,
   };
+  // Homologação (docs/21 §10): X-Robots-Tag em TODAS as classes — o
+  // X-Robots-Tag vale para todo tipo de resposta (HTML/JSON/429), ao
+  // contrário de <meta robots>, que exigiria toque no build/ISR.
+  if (isStagingEnv(env)) {
+    common['X-Robots-Tag'] = STAGING_ROBOTS_HEADER_VALUE;
+  }
   switch (routeClass) {
     case 'ferramentas': {
       if (!opts.nonce) throw new Error('ferramentas exige nonce por resposta');

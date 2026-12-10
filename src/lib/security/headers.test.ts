@@ -127,6 +127,31 @@ describe('securityHeaders', () => {
       expect(h['Permissions-Policy']).toContain('camera=()');
     }
   });
+
+  it('PRODUÇÃO (SITE_ENV ausente/production): NENHUM X-Robots-Tag (E2, docs/21 §10)', () => {
+    for (const env of [{}, { SITE_ENV: 'production' }]) {
+      for (const c of ['informativo', 'ferramentas', 'api'] as const) {
+        const h = securityHeaders(c, {
+          isDev: false,
+          env,
+          ...(c === 'ferramentas' ? { nonce: 'n1' } : {}),
+        });
+        expect(h['X-Robots-Tag']).toBeUndefined();
+      }
+    }
+  });
+
+  it('HOMOLOGAÇÃO (SITE_ENV=staging): X-Robots-Tag noindex, nofollow, noarchive nas 3 classes', () => {
+    const env = { SITE_ENV: 'staging' };
+    for (const c of ['informativo', 'ferramentas', 'api'] as const) {
+      const h = securityHeaders(c, {
+        isDev: false,
+        env,
+        ...(c === 'ferramentas' ? { nonce: 'n1' } : {}),
+      });
+      expect(h['X-Robots-Tag']).toBe('noindex, nofollow, noarchive');
+    }
+  });
 });
 
 describe('createNonce', () => {

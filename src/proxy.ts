@@ -8,6 +8,13 @@ import {
   rateLimitConfigFromEnv,
   sharedRateLimiter,
 } from '@/lib/security/rate-limit';
+import {
+  isStagingEnv,
+  rotaDeIndexacaoEmStaging,
+  robotsTxtStaging,
+  STAGING_ROBOTS_HEADER,
+  STAGING_ROBOTS_HEADER_VALUE,
+} from '@/lib/site-env';
 
 /**
  * Next.js 16 renomeou "middleware" para "proxy" (mesma função). Este arquivo
@@ -23,6 +30,36 @@ import {
  */
 export function proxy(request: NextRequest) {
   const isDev = process.env.NODE_ENV === 'development';
+
+  // Homologação (Fase 05 E2, docs/21 §10): com `SITE_ENV=staging` o proxy
+  // responde /robots.txt e /sitemap.xml em RUNTIME (o MESMO build atende
+  // produção e homologação; nada é decidido no build — páginas estáticas/ISR
+  // são geradas nele). `Disallow: /` sem `Sitemap`; sitemap → 404. O
+  // X-Robots-Tag de todas as demais respostas vem do `securityHeaders`.
+  if (isStagingEnv()) {
+    const rota = rotaDeIndexacaoEmStaging(request.nextUrl.pathname);
+    if (rota === 'sitemap') {
+      return new NextResponse('sitemap indisponível em homologação (SITE_ENV=staging)\n', {
+        status: 404,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'no-store',
+          [STAGING_ROBOTS_HEADER]: STAGING_ROBOTS_HEADER_VALUE,
+        },
+      });
+    }
+    if (rota === 'robots') {
+      return new NextResponse(robotsTxtStaging(), {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'no-store',
+          [STAGING_ROBOTS_HEADER]: STAGING_ROBOTS_HEADER_VALUE,
+        },
+      });
+    }
+  }
+
   const routeClass = classifyRoute(request.nextUrl.pathname);
 
   if (isRateLimitedRoute(routeClass)) {

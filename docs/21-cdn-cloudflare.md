@@ -114,3 +114,22 @@ Nada é publicado sem o gate de dono (item 7). Números conferidos em docs/18, d
 - [ ] **5. Anúncios inativos (D66):** ativação é fase FUTURA e exige nova aprovação (P-CSP sem `'unsafe-inline'` na informativa, P-legal/CMP e auditor-seg); proibido em `(ferramentas)`, institucionais e conferidor.
 - [ ] **6. Operacional já documentado:** volume `.data` **fora do repositório** com backup periódico; `SITE_URL` de origem válida (D62, assert em produção); cron/`tick --all` ou daemon (`ingest-worker`, docs/17 §6); dependências com **`npm run audit:gate` verde** (D25: overrides `cross-spawn`/`ws` revisados a cada upgrade; allowlist vazia).
 - [ ] **7. Gate de dono:** publicação **só** após decisão EXPLÍCITA do dono (nada é publicado automaticamente por qualquer checklist verde).
+
+## 10. Homologação (SITE_ENV=staging) — Fase 05, item E2 (2026-12-10)
+
+Modo de homologação por **RUNTIME**: a única env nova é `SITE_ENV` (valores: `staging` | `production` | ausente). O **MESMO build** atende produção e homologação — nada de indexação é decidido no build (páginas estáticas/ISR são geradas nele); tudo mora no proxy/headers e vale por resposta.
+
+| Aspecto | `SITE_ENV` ausente/`production` (padrão atual) | `SITE_ENV=staging` |
+|---|---|---|
+| `X-Robots-Tag` | **ausente** | `noindex, nofollow, noarchive` em **TODAS** as respostas (3 classes de rota + 429), via `securityHeaders` (`src/lib/security/headers.ts`) |
+| `/robots.txt` | indexável (`Allow: /`, `Disallow: /api/`, linha `Sitemap`) | `Disallow: /` e **SEM** `Sitemap` (servido pelo proxy, `no-store`) |
+| `/sitemap.xml` | sitemap completo (ISR 3600) | **404** (servido pelo proxy) |
+| `canonical` | `SITE_URL` (D62) | **intacto** — continua `SITE_URL` |
+| `<meta name="robots">` | — | **não aplicado**: meta vive no HTML/ISR (decidido no build) e quebraria o invariante "mesmo build"; o `X-Robots-Tag` cobre toda resposta com o mesmo efeito |
+
+Notas operacionais:
+
+- O header `X-Robots-Tag` é a proteção primária (vale para HTML, JSON e até 429); robots/sitemap são defesa em profundidade.
+- Em staging, `/robots.txt` e `/sitemap.xml` saem com `Cache-Control: no-store` — a CDN (quando existir) não deve cachear nada de homologação; ideal é o subdomínio de staging ficar **fora** das Cache Rules (C5) e, se possível, atrás de acesso restrito na borda.
+- Em produção `SITE_ENV` **não existe no ambiente** — testes provam os dois modos (unitários em `src/lib/site-env.test.ts` + `headers.test.ts`; E2E em `tests/e2e/homologacao.spec.ts`, um servidor auxiliar por modo).
+- Segurança: `SITE_ENV` é público por natureza (header visível); nunca colocar segredos nessa env nem usá-la para outra finalidade.
