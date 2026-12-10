@@ -192,6 +192,7 @@ describe('Worker empacotado (tick/daemon, A5) — sem rede real', () => {
         );
         let stdout = '';
         let settled = false;
+        let killed = false;
         const fail = (err: unknown): void => {
           if (!settled) {
             settled = true;
@@ -207,9 +208,14 @@ describe('Worker empacotado (tick/daemon, A5) — sem rede real', () => {
           const summary = evts.some(
             (e) => e.event === 'ingest.summary' && e.notDue === listEnabled().length,
           );
-          if (started && summary) {
+          // UM ÚNICO SIGTERM (correção do CI Linux, run 48658898011): este
+          // handler dispara a CADA chunk com started && summary — o 2º sinal
+          // chegava depois do `process.off` do encerramento gracioso do
+          // daemon (tick.ts finally) e matava pelo default do SO (exit null).
+          if (started && summary && !killed) {
+            killed = true;
             clearTimeout(timer);
-            child.kill(); // SIGTERM (no Windows o SO força; no POSIX é o sinal)
+            child.kill(); // SIGTERM (no Windows o SO força; no POSIX o handler do daemon o trata)
           }
         });
         child.on('error', fail);
@@ -226,8 +232,14 @@ describe('Worker empacotado (tick/daemon, A5) — sem rede real', () => {
               // comportamento do Node no Windows; exige-se só que TERMINE.
               expect(signal === 'SIGTERM' || code !== null).toBe(true);
             } else {
-              expect(signal).toBe('SIGTERM');
-              expect(code).toBe(0); // encerramento LIMPO
+              // Encerramento LIMPO (tick.ts §588): o daemon TEM handler de
+              // SIGTERM — o sinal é tratado, o laço termina e o processo sai
+              // com 0. exit(code 0, signal null): `signal === 'SIGTERM'` só
+              // ocorreria no default do SO, que NÃO é encerramento limpo.
+              // Prova do shutdown gracioso: o evento daemon stopped (clean)
+              // só é emitido DEPOIS de receber o sinal.
+              expect(code).toBe(0);
+              expect(stdout).toContain('"daemon":"stopped"');
             }
             resolve();
           } catch (err) {
