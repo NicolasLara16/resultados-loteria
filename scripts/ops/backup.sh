@@ -21,6 +21,10 @@
 
 set -u
 
+# Modalidades habilitadas OBRIGATÓRIAS no backup (mesma lista do restore.sh;
+# sincronizada — ver REQUIRED_MODALITIES no topo de restore.sh):
+REQUIRED_MODALITIES="megasena lotofacil quina lotomania"
+
 BACKUP_DIR=${BACKUP_DIR:-/var/backups/portal-loterias}
 DATA_DIR=${DATA_DIR:-/app/data}
 BACKUP_KEEP=${BACKUP_KEEP:-7}
@@ -82,14 +86,15 @@ fi
 # trava de consistência 2: valida CADA par draws.json/meta.json pelo sha256
 # do manifesto na CÓPIA (fecha a janela cp(draws)/cp(meta) sem pausa).
 # FAIL-CLOSED (fecho reauditoria): par AUSENTE, meta SEM sha256 ou DIVERGÊNCIA
-# = ABORTA — nenhum tar é publicado (um backup irrestaurável não é backup):
+# = ABORTA — nenhum tar é publicado (um backup irrestaurável não é backup).
+# As 4 modalidades HABILITADAS são OBRIGATÓRIAS (mesma lista do restore.sh;
+# sincronizada em REQUIRED_MODALITIES no topo de AMBOS os scripts):
 consistency_fail=0
 checked=0
-for dir in "$WORKDIR"/data/*/; do
-  [ -d "$dir" ] || continue
-  mod=$(basename "$dir")
-  if [ ! -f "$dir/draws.json" ] || [ ! -f "$dir/meta.json" ]; then
-    echo "backup: $mod SEM PAR completo (draws/meta) na cópia — ABORTADO (não publica tar)" >&2
+for mod in $REQUIRED_MODALITIES; do
+  dir="$WORKDIR/data/$mod/"
+  if [ ! -d "$dir" ] || [ ! -f "$dir/draws.json" ] || [ ! -f "$dir/meta.json" ]; then
+    echo "backup: modalidade habilitada AUSENTE ou SEM PAR completo: $mod — ABORTADO (não publica tar)" >&2
     consistency_fail=1
     continue
   fi

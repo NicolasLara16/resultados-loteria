@@ -22,6 +22,10 @@
 
 set -u
 
+# Modalidades habilitadas OBRIGATÓRIAS no restore (mesma lista do backup.sh;
+# sincronizada — ver REQUIRED_MODALITIES no topo de backup.sh):
+REQUIRED_MODALITIES="megasena lotofacil quina lotomania"
+
 TARBALL=${1:-}
 OUT=$(mktemp -d "${TMPDIR:-/tmp}/portal-restore.XXXXXX")
 case "${2:-}" in
@@ -83,8 +87,7 @@ fi
 tar -xzf "$TARBALL" -C "$OUT" || exit 3
 
 # 3b) modalidades habilitadas obrigatórias (nunca restaurar menos que o mínimo)
-REQUIRED="megasena lotofacil quina lotomania"
-for mod in $REQUIRED; do
+for mod in $REQUIRED_MODALITIES; do
   if [ ! -f "$OUT/data/$mod/draws.json" ] || [ ! -f "$OUT/data/$mod/meta.json" ]; then
     echo "restore: modalidade habilitada AUSENTE no backup: $mod — RECUSADO" >&2
     exit 3

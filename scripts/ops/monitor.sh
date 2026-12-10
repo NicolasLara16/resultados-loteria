@@ -250,21 +250,24 @@ if [ "$LEVEL" != "0" ] && [ -n "$ALERT_WEBHOOK_URL" ] && command -v node >/dev/n
   trap 'rm -f "$PAYLOAD_FILE" "$CURLCFG"' EXIT INT TERM
   # corpo serializado (JSON de JSON com escape correto): OUT é lido da STDIN
   # (PIPE), não como redirecionamento de arquivo; grava no PAYLOAD_FILE.
-  node -e "
+  # Sem 2>/dev/null: erro do node = aviso em stderr (payload vazio = alerta perdido).
+  printf '%s' "$OUT" | node -e "
     const fs = require('fs');
     let out = '';
     process.stdin.on('data', (c) => { out += c; });
     process.stdin.on('end', () => {
       fs.writeFileSync(process.argv[1], JSON.stringify({ text: 'portal-loterias: ' + process.argv[2] + ' — ' + out.trim() }));
     });
-  " "$PAYLOAD_FILE" "$LEVEL_LABEL" < "$OUT" 2>/dev/null
-  # se o payload sair VAZIO (node falhou), não faz o POST:
+  " "$PAYLOAD_FILE" "$LEVEL_LABEL"
+  # se o payload sair VAZIO (node falhou), não faz o POST e AVISA:
   if [ -s "$PAYLOAD_FILE" ]; then
     # curl config pela stdin: url = $ALERT_WEBHOOK_URL (nunca argv);
     # a URL precisa ser escapada para a gramática de config do curl:
     printf 'url = "%s"\n' "$(printf '%s' "$ALERT_WEBHOOK_URL" | sed 's/"/\\"/g')" | curl -fsS -m 5 -K - \
       -H 'Content-Type: application/json' --data-binary "@$PAYLOAD_FILE" \
       >/dev/null 2>&1 || true
+  else
+    echo "monitor: AVISO — payload do webhook VAZIO (node falhou?); alerta NÃO enviado" >&2
   fi
 fi
 

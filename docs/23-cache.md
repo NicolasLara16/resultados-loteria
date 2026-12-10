@@ -38,7 +38,7 @@
 
 - `src/data/service.ts` e as páginas leem **apenas** o volume local (`DATA_DIR`); a CAIXA/fallbacks são alcançados **exclusivamente** pelo worker via `scripts/ingest.ts` (D22, D52; allowlist fixa `src/data/sources/hosts.ts`).
 - **Invariantes testadas**: sem `fetch` no caminho de request dos dados (docs/18 §3.5); o teste de varredura de fixtures confirma que páginas não tocam rede.
-- **Conferidor (SSR por request, D21)**: `src/app/(ferramentas)/[loteria]/conferir/page.tsx` lê o **último `Draw` direto do `DrawService` no SSR** (`getDrawService().getLatest`, leitura do volume, `no-store` + nonce por resposta); a troca de concurso **dentro da página** faz `GET /api/resultados/[mod]/[n]` do cliente (só modalidade + número, **sem aposta** — P1). Nenhuma consulta à fonte oficial em nenhum dos caminhos.
+- **Conferidor (SSR por request, D21)**: `src/app/(ferramentas)/[loteria]/conferir/page.tsx:59-63` lê o Draw **direto do `DrawService` no SSR** (`getLatest` para o último ou `getByNumber` via query `?concurso=N` — leitura do volume, `no-store` + nonce por resposta). **Nenhum componente cliente faz `fetch` para a API** — a troca de concurso acontece por **query param / SSR** (`?concurso=N` gera uma nova página do servidor). A API `/api/resultados/[mod]/[n]` é uma **rota pública de leitura para uso externo/CDN** (docs/09 §3), não usada pela UI do conferidor. Nenhuma consulta à fonte oficial em nenhum caminho.
 
 ## 4. Divergência docs × código registrada
 
