@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 
 import { Container } from '@/components/layout/Container';
 import { MarcadorDono } from '@/components/ui/MarcadorDono';
@@ -47,9 +46,10 @@ export default function SobrePage() {
         <p>
           A conferência de apostas roda inteiramente no seu navegador: as dezenas que você marca não
           são enviadas, nem armazenadas, pelo portal. Consulte a{' '}
-          <Link href="/politica-de-privacidade" className="underline">
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- D67: <Link> puxaria JS de roteamento client para esta página estática (bundle:report estourou o orçamento de institucional); navegação por documento completo, D21 */}
+          <a href="/politica-de-privacidade" className="underline">
             Política de Privacidade
-          </Link>{' '}
+          </a>{' '}
           para os detalhes.
         </p>
         <p>

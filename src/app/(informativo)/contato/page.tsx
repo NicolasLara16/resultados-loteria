@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 
 import { Container } from '@/components/layout/Container';
 import { MarcadorDono } from '@/components/ui/MarcadorDono';
@@ -37,9 +36,10 @@ export default function ContatoPage() {
         </p>
         <p>
           Para questões de privacidade ou de dados, veja a{' '}
-          <Link href="/politica-de-privacidade" className="underline">
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- D67: <Link> puxaria JS de roteamento client para esta página estática (bundle:report estourou o orçamento de institucional); navegação por documento completo, D21 */}
+          <a href="/politica-de-privacidade" className="underline">
             Política de Privacidade
-          </Link>
+          </a>
           .
         </p>
 
