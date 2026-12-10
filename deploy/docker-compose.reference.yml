@@ -43,6 +43,9 @@ services:
       # M-2: SÓ com a borda sobrescrevendo/removendo x-forwarded-for e a
       # origem inalcançável direto (docs/21 §5; condição de go-live D72)
       TRUST_PROXY: ${TRUST_PROXY:-0}
+      # Homologação (E2, docs/21 §10): VAZIO = produção; `staging` = noindex +
+      # robots Disallow + sitemap 404. NUNCA deixar em staging no go-live.
+      SITE_ENV: ${SITE_ENV:-}
       # E1 (revisão adm-eng): GIT_SHA/BUILD_DATE NÃO entram aqui — vêm do ENV
       # da imagem (build-args). Repeti-los com default sobrescreveria o valor
       # da imagem por "unknown" no /api/health.

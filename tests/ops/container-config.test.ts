@@ -131,9 +131,9 @@ describe('.env.example (E1) — chaves conferidas por grep em process.env', () =
     'TRUST_PROXY',
     'RATE_LIMIT_API_PER_MINUTE',
     'RATE_LIMIT_CONFERIR_PER_MINUTE',
+    'SITE_ENV',
     'ADS_DEBUG_LAYOUT',
     'ADS_DEBUG_E2E_BUILD',
-    'NEXT_PUBLIC_ADSENSE_CLIENT',
     'BACKUP_TARGET',
     'BACKUP_ENCRYPTION_KEY',
     'GIT_SHA',
@@ -144,6 +144,14 @@ describe('.env.example (E1) — chaves conferidas por grep em process.env', () =
     for (const key of requiredKeys) {
       expect(envExample, key).toMatch(new RegExp(`^${key}=`, 'm'));
     }
+  });
+
+  it('NÃO contém NEXT_PUBLIC_ADSENSE_CLIENT (D66: o dono proibiu AdSense nesta fase)', () => {
+    expect(envExample).not.toMatch(/^NEXT_PUBLIC_ADSENSE_CLIENT=/m);
+  });
+
+  it('documenta que SITE_ENV vazio = produção e NUNCA deve ficar em staging no go-live', () => {
+    expect(envExample).toMatch(/NUNCA deixar em staging no go-live/);
   });
 
   it('SEM valores de segredo (tudo vazio após o =)', () => {
