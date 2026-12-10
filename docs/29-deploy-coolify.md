@@ -81,6 +81,34 @@ docker network ls
 
 **Resultado esperado:** o Coolify mostra os 2 serviços; `docker ps` (SSH) mostra 2 contêineres com o label `com.docker.compose.project=portal-homologacao` (ou equivalente do Coolify). **Se falhar:** o `app` não sobe → verificar se `SITE_URL` foi definida (o instrumentation.ts recusa subir sem, D62); o worker morre → ver logs do container (`docker logs <worker>`) e verificar que o `dist/cli` existe na imagem.
 
+## 4c. ALTERNATIVA: compose de BUILD (`deploy/docker-compose.coolify.yml`)
+
+Em vez de criar os 2 recursos à mão (§4/§4a/§4b), o dono pode usar o build pack **Docker Compose** do Coolify: o arquivo `deploy/docker-compose.coolify.yml` declara os 2 serviços e o `build:` — o Coolify CONSTRÓI a imagem a partir do `Dockerfile` e sobe tudo. Fonte: documentação oficial do Coolify v4, <https://coolify.io/docs/applications/builds/docker-compose>.
+
+**Passo a passo (homologação; conferir os nomes de campo na versão instalada):**
+
+1. Conectar o repo (§3) e criar o projeto (§4 item 1).
+2. **New Resource** → escolher o repo → em **General/Build pipeline**, Build strategy = **Docker Compose** (não Dockerfile).
+3. Preencher:
+   - **Branch** = `main`;
+   - **Base Directory** = `/` (raiz do repo);
+   - **Docker Compose Location** = `deploy/docker-compose.coolify.yml`.
+4. Salvar e revisar o **Docker Compose Content** (o Coolify valida e mostra o arquivo parsed).
+5. **Environment Variables** do recurso (a interpolação `${VAR}` do compose vira campo no painel):
+   - `SITE_URL` — **obrigatória** (`${SITE_URL:?}`: o Coolify marca como required e NÃO deixa deployar vazia; doc confirmada). Tem que bater com o domínio do passo 6 (D62);
+   - `SITE_ENV` = `staging` na homologação (vazio = produção; NUNCA staging no go-live);
+   - `TRUST_PROXY` = `1` SÓ quando a borda (Cloudflare/Traefik) sobrescrever `x-forwarded-for`;
+   - `GIT_SHA` = SHA do commit deployado e `BUILD_DATE` = data UTC — entram na tag da imagem (`portal-loterias:${GIT_SHA:-local}`) e nos build-args de release do `/api/health`;
+   - **NÃO** criar `TZ`/`DATA_DIR`/`RATE_LIMIT_*`/`ADS_DEBUG_*`/`BACKUP_*`: são defaults da imagem ou só de teste.
+6. **Domains** (aba do recurso): adicionar o domínio de homologação apontando ao serviço `app` com a porta interna **3000** no valor (ex.: `https://<sub>.trycloudflare.com:3000`). **O domínio/porta NÃO vão no compose** — o Coolify gera os labels do proxy Traefik automaticamente (escrever labels de proxy à mão só no modo Raw, que este arquivo NÃO usa). O valor de `SITE_URL` do passo 5 tem que ser IGUAL ao domínio daqui (D62).
+7. **Deploy** (botão) e verificar com §7/§8.
+
+**Como funciona a imagem única (e o risco):** só o `app` tem `build:`; os DOIS serviços usam a MESMA `image:` nomeada (`portal-loterias:${GIT_SHA:-local}`) — a imagem é construída UMA vez e o `ingest-worker` a reutiliza. O worker tem `depends_on: app` para a imagem já existir quando ele for criado; **risco de ordem**: se o compose tentar criar o worker antes de concluir o build do app, ele falha por imagem ausente (o retry do Deploy resolve). SEM `condition: service_healthy` (suporte não confirmado — verificar na homologação).
+
+**Confirmado na doc oficial** (<https://coolify.io/docs/applications/builds/docker-compose>): build pack Docker Compose a partir de repo Git (Base Directory + Docker Compose Location); caminhos relativos do `build:` resolvem a partir do Base Directory; `${VAR:?}` = obrigatória (bloqueia deploy vazia) e `${VAR:-default}` = valor inicial no painel; não publicar `ports:`; healthcheck do compose é o usado; volumes compose-owned aparecem read-only em Persistent Storage; o Coolify cria uma rede por recurso e os serviços se alcançam pelo nome; domínio/porta pela aba Domains (porta interna no valor quando não for 80); sem `restart:` o Coolify aplica `unless-stopped` (este arquivo declara explicitamente); `SERVICE_FQDN_<SERVIÇO>` gera domínio a partir de wildcard domain — **não usado aqui** (homologação sem wildcard/Quick Tunnel, docs/30).
+
+**NÃO confirmado — verificar na homologação:** (a) se a interpolação `${VAR}` dentro de `build.args:` cria campo no painel (a doc só documenta isso para `environment:`); (b) se o `depends_on` simples é preservado como está; (c) nomes exatos dos campos na UI do v4.7.10 ("Docker Compose Location" etc. — a doc é da versão corrente); (d) se o Coolify renomeia/prefixa a `image:` construída.
+
 ## 5. Volume de dados (persistência)
 
 - O Coolify cria volumes nomeados automaticamente para recursos com storage configurado. Garantir que **app-data** (ou o nome dado) está montado em `/app/data` nos DOIS serviços (o MESMO volume).
