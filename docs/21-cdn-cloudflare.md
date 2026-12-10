@@ -4,6 +4,8 @@
 > **Só documentação.** Ainda não existe Cloudflare, domínio nem deploy, e nada disto foi aplicado. Base: docs/18 §2.1, §2.2 e §3.4; D21, D22, D56, D61 e D62; docs/06 §3.
 > Princípio: a CDN **respeita os cabeçalhos da origem**. Nenhuma regra da CDN pode tornar cacheável o que a origem marcou como `private`/`no-store`, nem injetar script na página.
 
+> **DECISÃO DO DONO (2026-12-10): CDN OBRIGATÓRIA — condição de go-live.** A publicação exige a CDN Cloudflare implantada conforme este docs/21, **2 réplicas do app** e a **repetição de L2, L3 e L5 na VPS arm64 atrás da CDN**, com resultado registrado contra as metas de docs/18 §2.7. Sem a CDN o site **não sustenta as metas de carga** (docs/20 §7, execução única de 2026-12-09, 1 núcleo: L1/L2/L5 **FALHAM** — HTML cacheado satura em ~260-400 rps e o conferidor em ~88 rps/núcleo). A publicação/deploy continua dependendo de **decisão explícita do dono**; nada é publicado agora. Checklist consolidado na §9. Registrada como **D72** em docs/00.
+
 ## 1. Pré-requisitos (antes de ligar o proxy)
 
 1. **DNS com proxy** (nuvem laranja) só no host canônico, o mesmo de `SITE_URL` (D62). `www` → apex (ou o inverso) por **Redirect Rule 301** na própria CDN.
@@ -100,3 +102,15 @@ Todos injetam script ou reescrevem o HTML. Isso quebra a CSP com nonce do confer
 - **P1:** acesso da VPS à CAIXA continua pendente (docs/17 §6).
 - **P-CSP:** endurecer a CSP informativa antes de anúncios, sem nonce, para não quebrar o cache (docs/18 §2.1).
 - **Revisão do auditor-seg** desta configuração antes de ativá-la (docs/18 §4 etapa K).
+
+## 9. Checklist de go-live (consolidado; D72 — decisão do dono, 2026-12-10)
+
+Nada é publicado sem o gate de dono (item 7). Números conferidos em docs/18, docs/20 e docs/21 (nada inventado).
+
+- [ ] **1. CDN + réplicas + carga:** Cloudflare implantada conforme docs/21 (§1-§6) e **2 réplicas do app**; repetir **L2, L3 e L5** (docs/20 §3) **na VPS arm64, atrás da CDN** (gerador fora da VPS) e registrar o resultado **vs. docs/18 §2.7** — hoje, sem CDN, L1/L2/L5 falham (docs/20 §7: ~260-400 rps no HTML cacheado; conferidor ~88 rps/núcleo, teto prático 50-85 rps com p95 < 1 s).
+- [ ] **2. Borda:** HSTS **provado no header final** (§1.5: um lugar só, sem duplicar); política de cache conforme **D61** (HTML de ferramentas **nunca** cacheado — bypass; informativo ISR `s-maxage` respeitado); **Host/SITE_URL** obrigatório e canônico (D62); **WAF e rate limit na borda** (R1: 60 req/min por IP em `/api/*` e no conferidor; docs/21 §5); **`TRUST_PROXY=1` só se** a borda sobrescrever/remover o `x-forwarded-for` do cliente **e** a origem não for alcançável direto (§5; firewall da VPS fechado para as faixas da CDN, §1.3); `ADS_DEBUG_LAYOUT` e `ADS_DEBUG_E2E_BUILD` **nunca** presentes no ambiente de deploy (M-1, D66).
+- [ ] **3. Orçamento de bundle (D67):** meta H de 90 KB **substituída pela D67** — 140/12 KB gzip no informativo, 135/6 KB no institucional e 160/30 KB no conferidor (total/código próprio, docs/18 §3.1 da Fase 04); manter o `bundle:report` **16/16** verde no CI (barra regressões a cada upgrade de Next/React).
+- [ ] **4. Backlog técnico pós-lançamento:** enxugar HTML/RSC **começando pelo hub da Lotomania** (maior TBT mobile isolado, ~280 ms vs ~175 ms da Mega, até ~550 ms sob CPU concorrente; perf mobile **0,94** = dentro da meta 0,90, mas primeiro candidato — docs/20 §7.1/§7.2).
+- [ ] **5. Anúncios inativos (D66):** ativação é fase FUTURA e exige nova aprovação (P-CSP sem `'unsafe-inline'` na informativa, P-legal/CMP e auditor-seg); proibido em `(ferramentas)`, institucionais e conferidor.
+- [ ] **6. Operacional já documentado:** volume `.data` **fora do repositório** com backup periódico; `SITE_URL` de origem válida (D62, assert em produção); cron/`tick --all` ou daemon (`ingest-worker`, docs/17 §6); dependências com **`npm run audit:gate` verde** (D25: overrides `cross-spawn`/`ws` revisados a cada upgrade; allowlist vazia).
+- [ ] **7. Gate de dono:** publicação **só** após decisão EXPLÍCITA do dono (nada é publicado automaticamente por qualquer checklist verde).

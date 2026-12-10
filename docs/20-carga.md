@@ -130,7 +130,7 @@ O lock é um só, do início ao fim (~50 min). Ninguém mais roda build, Playwri
 
 ### 7.2 Decisão recomendada (§4)
 
-1. **CDN obrigatória para o pico (docs/21).** Com o HTML informativo cacheado na borda (s-maxage do ISR), a origem só vê as regenerações e o conferidor. É a única forma de servir o pico da Mega da Virada sem dimensionar a VPS para isso.
+1. **CDN obrigatória para o pico (docs/21).** Com o HTML informativo cacheado na borda (s-maxage do ISR), a origem só vê as regenerações e o conferidor. É a única forma de servir o pico da Mega da Virada sem dimensionar a VPS para isso. **Elevada a DECISÃO DO DONO (2026-12-10): CDN obrigatória como condição de go-live, com 2 réplicas e repetição de L2/L3/L5 na VPS arm64 atrás da CDN — D72 em docs/00 e checklist de go-live em docs/21 §9.**
 2. **Usar os 2 OCPU.** São 2 réplicas do container web, ou 2 processos atrás do proxy, lendo o mesmo volume; o ISR é por réplica. Espera-se cerca de 2× (~800–1.000 rps de HTML cacheado e ~170 rps no conferidor). Isso exige validar na VPS.
 3. **Rate limit de borda no conferidor** (docs/21 R1: 60 req/min por IP) para proteger o teto de ~85 rps por núcleo.
 4. **Enxugar o HTML/RSC** do hub e do concurso, começando pela Lotomania, para baixar o custo por request e o TBT mobile.
