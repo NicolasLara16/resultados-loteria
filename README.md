@@ -139,7 +139,8 @@ Confira `.env.example` (chaves SEM valores). **Segredos só no cofre do deploy**
 ## Docker e deploy
 
 - **Dockerfile:** multi-stage (deps → build → runner), base alpine fixada por digest, usuário `node`, `HEALTHCHECK /api/health`, `output: standalone`. Multi-arch amd64+arm64 (D68).
-- **Compose de referência:** `deploy/docker-compose.reference.yml` — 2 serviços (app + ingest-worker), MESMO volume `app-data`, sem porta publicada, rede dedicada `portal-internal`, `read_only` rootfs, `cap_drop: ALL`, `no-new-privileges`, limites de recursos, logging rotativo.
+- **Compose de referência:** `deploy/docker-compose.reference.yml` — 2 serviços (app + ingest-worker), MESMO volume `app-data`, sem porta publicada, rede dedicada `portal-internal`, `read_only` rootfs, `cap_drop: ALL`, `no-new-privileges`, limites de recursos, logging rotativo (executa uma imagem pronta via `APP_IMAGE`).
+- **Compose de build (Coolify):** `deploy/docker-compose.coolify.yml` — para o build pack **Docker Compose** do Coolify: constrói a imagem a partir do Dockerfile (`build:` só no `app`; a mesma `image:` nomeada nos 2 serviços). Uso em `docs/29 §4c`.
 - **Release:** `GIT_SHA` + `BUILD_DATE` via build-args → labels OCI → ENV → visível no `/api/health`.
 - **Homologação:** `SITE_ENV=staging` (noindex, robots Disallow, sitemap 404 — docs/21 §10). **Nunca em staging no go-live.**
 
