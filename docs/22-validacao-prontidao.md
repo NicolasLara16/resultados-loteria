@@ -127,3 +127,21 @@ Docker Desktop 4.88.1 (engine 29.7.2), máquina de desenvolvimento (12 CPUs). Tu
 | 4 | Ensaio reduzido (RATE_LIMIT_*=100000 só aqui) | cache 50 e 100 VUs; recentes 50; conferidor 50 VUs/60 s; pico 100 VUs/60 s; Virada 50 VUs/30 s; origem 100 VUs/60 s | todos executam e gravam o JSON. Sanidade (NÃO é capacidade; máquina ≠ VPS, container com 1 CPU): cache-100 p50 91 / p95 205 / p99 284 ms; recentes-50 p95 207; conferidor p95 1.608 ms; origem p50 341 / p95 545 / p99 713 ms, 0 erros. Cache/recentes/conferidor/pico/Virada **abortaram pelo threshold de p95** (comportamento esperado do STOP). 0 erros HTTP em todos; container sem restart/OOM; RSS máx. ~111 MiB |
 
 **Não provado aqui:** execução nativa em arm64 (só emulada, e só o `node`); 2 réplicas; a borda (CDN/Traefik, `TRUST_PROXY=1`); capacidade da VPS (k6 na homologação, docs/28); o worker com rede de verdade.
+
+### 11.1 Compose de build do Coolify (`deploy/docker-compose.coolify.yml`, HEAD `7af69f5`)
+
+Projeto `p05-coolify`, builder buildx próprio, override **fora do repo** que só torna a rede `portal-internal` `internal: true` (sem rota de saída); sem porta publicada — provas por `docker exec`. Volume do projeto semeado com cópia de `.data-e2e`.
+
+| Prova | Resultado |
+|---|---|
+| `config` sem `SITE_URL` / com `https://exemplo.invalid` | recusa (`required variable SITE_URL is missing`, rc 1) / OK; as 2 `image:` = `portal-loterias:<GIT_SHA>` |
+| `compose build` linux/arm64 (QEMU) e linux/amd64 | OK em 337 s e 69 s; **1 build** por plataforma (só o `app`; o worker não constrói), 1 imagem `portal-loterias:7af69f5…` (~89 MB comprimida, `user=node`) |
+| `up` (`--no-build`) | ordem do `depends_on` respeitada (app inicia antes do worker); **app healthy** e **worker healthy** (pgrep) |
+| `/api/health` | 200, `release.gitSha`/`buildDate` corretos |
+| uid / rootfs | uid 1000 nos 2; `touch /` e `/app` = *Read-only file system*; `/tmp` (2) e `/app/.next/cache` (app) graváveis |
+| Volume `app-data` compartilhado | marcador escrito pelo app lido no worker e vice-versa |
+| `SITE_ENV=staging` | `X-Robots-Tag: noindex, nofollow, noarchive`; `robots.txt` `Disallow: /` |
+| `docker inspect` | app 1 CPU/1 GiB, worker 0,5 CPU/256 MiB; `ReadonlyRootfs`, `CapDrop [ALL]`, `no-new-privileges`; sem `PortBindings` |
+| Worker sem saída | tentou o catch-up: `EAI_AGAIN` para os 4 hosts (CAIXA e comunitários), nenhuma resposta; nada alcançou a CAIXA |
+
+Sem defeitos no compose. Removido no fim: projeto (containers, rede, volume), imagens construídas, builder e a imagem do buildkit; recursos do dono (n8n, backend, `portfolio_db_dev`) iguais ao baseline. **Não provado:** o parser/rede/volume do próprio Coolify (namespacing, aba Domains, ordem do `depends_on` no Coolify) — homologação (docs/29 §4c).
