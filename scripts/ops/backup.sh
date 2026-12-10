@@ -50,7 +50,10 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # Permissões FECHADAS (M-2/E9 da reauditoria): staging e tar legíveis só pelo dono.
-umask 077
+umask 077 || {
+  echo "backup: umask 077 FALHOU — ABORTADO (arquivos de backup precisam de 0600/0700)" >&2
+  exit 2
+}
 
 if [ "$PAUSE_WORKER" = "1" ]; then
   if [ -z "$WORKER_CONTAINER" ]; then
@@ -77,33 +80,52 @@ if find "$WORKDIR/data" -name '.lock' -print -quit 2>/dev/null | grep -q .; then
 fi
 
 # trava de consistência 2: valida CADA par draws.json/meta.json pelo sha256
-# do manifesto na CÓPIA (fecha a janela cp(draws)/cp(meta) sem pausa):
+# do manifesto na CÓPIA (fecha a janela cp(draws)/cp(meta) sem pausa).
+# FAIL-CLOSED (fecho reauditoria): par AUSENTE, meta SEM sha256 ou DIVERGÊNCIA
+# = ABORTA — nenhum tar é publicado (um backup irrestaurável não é backup):
 consistency_fail=0
+checked=0
 for dir in "$WORKDIR"/data/*/; do
   [ -d "$dir" ] || continue
-  if [ -f "$dir/draws.json" ] && [ -f "$dir/meta.json" ]; then
-    expected=$(node -e "
-      const fs = require('fs');
-      let m;
-      try { m = JSON.parse(fs.readFileSync(process.argv[1], 'utf8')); } catch { console.log(''); process.exit(0); }
-      if (m && typeof m.sha256 === 'string') console.log(m.sha256);
-    " "$dir/meta.json" 2>/dev/null || echo "")
-    if [ -n "$expected" ]; then
-      actual=$(sha256sum "$dir/draws.json" 2>/dev/null | awk '{print $1}' \
-            || shasum -a 256 "$dir/draws.json" 2>/dev/null | awk '{print $1}')
-      if [ "$expected" != "$actual" ]; then
-        echo "backup: PAR INCONSISTENTE capturado em $(basename "$dir") (draws/meta divergem) — ABORTADO (rode com --pause-worker)" >&2
-        consistency_fail=1
-      fi
-    fi
+  mod=$(basename "$dir")
+  if [ ! -f "$dir/draws.json" ] || [ ! -f "$dir/meta.json" ]; then
+    echo "backup: $mod SEM PAR completo (draws/meta) na cópia — ABORTADO (não publica tar)" >&2
+    consistency_fail=1
+    continue
   fi
+  expected=$(node -e "
+    const fs = require('fs');
+    let m;
+    try { m = JSON.parse(fs.readFileSync(process.argv[1], 'utf8')); } catch { console.log(''); process.exit(0); }
+    if (m && typeof m.sha256 === 'string' && m.sha256.length > 0) console.log(m.sha256);
+  " "$dir/meta.json" 2>/dev/null || echo "")
+  if [ -z "$expected" ]; then
+    echo "backup: $mod meta.json SEM sha256 na cópia — ABORTADO (não publica tar)" >&2
+    consistency_fail=1
+    continue
+  fi
+  actual=$(sha256sum "$dir/draws.json" 2>/dev/null | awk '{print $1}' \
+        || shasum -a 256 "$dir/draws.json" 2>/dev/null | awk '{print $1}')
+  if [ "$expected" != "$actual" ]; then
+    echo "backup: PAR INCONSISTENTE capturado em $mod (draws/meta divergem) — ABORTADO (rode com --pause-worker)" >&2
+    consistency_fail=1
+    continue
+  fi
+  checked=$((checked + 1))
 done
+if [ "$checked" -eq 0 ] 2>/dev/null; then
+  echo "backup: NENHUM par validado na cópia — ABORTADO (não publica tar)" >&2
+  consistency_fail=1
+fi
 if [ "$consistency_fail" != "0" ]; then
   exit 3
 fi
 
 mkdir -p "$BACKUP_DIR"
-chmod 0700 "$BACKUP_DIR" 2>/dev/null || true
+chmod 0700 "$BACKUP_DIR" 2>/dev/null || {
+  echo "backup: chmod 0700 do BACKUP_DIR FALHOU — ABORTADO (arquivos de backup precisam de 0700)" >&2
+  exit 2
+}
 
 # 2) tar.gz + checksum (arquivos 0600 via umask 077)
 tar -czf "$TARBALL" -C "$WORKDIR" data || exit 2
@@ -112,7 +134,16 @@ if command -v sha256sum >/dev/null 2>&1; then
 elif command -v shasum >/dev/null 2>&1; then
   shasum -a 256 "$TARBALL" | awk '{print $1}' > "$TARBALL.sha256"
 fi
-chmod 0600 "$TARBALL" "$TARBALL.sha256" 2>/dev/null || true
+chmod 0600 "$TARBALL" "$TARBALL.sha256" 2>/dev/null || {
+  echo "backup: chmod 0600 do tar/checksum FALHOU — ABORTADO (removendo o parcial)" >&2
+  rm -f "$TARBALL" "$TARBALL.sha256"
+  exit 2
+}
+if [ ! -s "$TARBALL.sha256" ]; then
+  echo "backup: checksum VAZIO/ausente — ABORTADO (removendo o parcial)" >&2
+  rm -f "$TARBALL" "$TARBALL.sha256"
+  exit 2
+fi
 
 size=$(du -k "$TARBALL" | awk '{print $1}')
 echo "backup: OK $TARBALL (${size} KB; sha256=$(cat "$TARBALL.sha256" 2>/dev/null || echo '-'))"

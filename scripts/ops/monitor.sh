@@ -242,9 +242,14 @@ printf '%s\n' "$OUT"
 #     linha na saída), passado por ARQUIVO (não argv);
 #   - nada disso vai a log.
 if [ "$LEVEL" != "0" ] && [ -n "$ALERT_WEBHOOK_URL" ] && command -v node >/dev/null 2>&1; then
+  # arquivos temporários 0600 (mktemp + chmod) e limpos pelo trap do script;
+  # NUNCA a variável OUT como nome de arquivo (JSON é texto, não caminho):
   PAYLOAD_FILE=$(mktemp "${TMPDIR:-/tmp}/portal-alert.XXXXXX")
   CURLCFG=$(mktemp "${TMPDIR:-/tmp}/portal-curl.XXXXXX")
-  # corpo serializado (JSON de JSON com escape correto):
+  chmod 0600 "$PAYLOAD_FILE" "$CURLCFG" 2>/dev/null || true
+  trap 'rm -f "$PAYLOAD_FILE" "$CURLCFG"' EXIT INT TERM
+  # corpo serializado (JSON de JSON com escape correto): OUT é lido da STDIN
+  # (PIPE), não como redirecionamento de arquivo; grava no PAYLOAD_FILE.
   node -e "
     const fs = require('fs');
     let out = '';
@@ -253,11 +258,14 @@ if [ "$LEVEL" != "0" ] && [ -n "$ALERT_WEBHOOK_URL" ] && command -v node >/dev/n
       fs.writeFileSync(process.argv[1], JSON.stringify({ text: 'portal-loterias: ' + process.argv[2] + ' — ' + out.trim() }));
     });
   " "$PAYLOAD_FILE" "$LEVEL_LABEL" < "$OUT" 2>/dev/null
-  # curl config pela stdin: url = $ALERT_WEBHOOK_URL (nunca argv)
-  printf 'url = "%s"\n' "$ALERT_WEBHOOK_URL" | curl -fsS -m 5 -K - \
-    -H 'Content-Type: application/json' --data-binary "@$PAYLOAD_FILE" \
-    >/dev/null 2>&1 || true
-  rm -f "$PAYLOAD_FILE" "$CURLCFG"
+  # se o payload sair VAZIO (node falhou), não faz o POST:
+  if [ -s "$PAYLOAD_FILE" ]; then
+    # curl config pela stdin: url = $ALERT_WEBHOOK_URL (nunca argv);
+    # a URL precisa ser escapada para a gramática de config do curl:
+    printf 'url = "%s"\n' "$(printf '%s' "$ALERT_WEBHOOK_URL" | sed 's/"/\\"/g')" | curl -fsS -m 5 -K - \
+      -H 'Content-Type: application/json' --data-binary "@$PAYLOAD_FILE" \
+      >/dev/null 2>&1 || true
+  fi
 fi
 
 exit "$LEVEL"
