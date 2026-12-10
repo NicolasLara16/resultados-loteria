@@ -43,14 +43,18 @@ services:
       # M-2: SÓ com a borda sobrescrevendo/removendo x-forwarded-for e a
       # origem inalcançável direto (docs/21 §5; condição de go-live D72)
       TRUST_PROXY: ${TRUST_PROXY:-0}
-      # E1: release visível no /api/health (o CI injeta; não é sensível)
-      GIT_SHA: ${GIT_SHA:-unknown}
-      BUILD_DATE: ${BUILD_DATE:-unknown}
+      # E1 (revisão adm-eng): GIT_SHA/BUILD_DATE NÃO entram aqui — vêm do ENV
+      # da imagem (build-args). Repeti-los com default sobrescreveria o valor
+      # da imagem por "unknown" no /api/health.
+      # Heap abaixo do limite de memória do container (J: RSS máx. 319 MB).
+      NODE_OPTIONS: --max-old-space-size=640
     volumes:
       - app-data:/app/data
-      - app-isr-cache:/app/.next/cache
+    # .next/cache em tmpfs (revisão adm-eng): volume nomeado persistiria cache
+    # de um release para o outro e seria compartilhado entre réplicas.
     tmpfs:
       - /tmp:size=64m,mode=0700,uid=1000,gid=1000
+      - /app/.next/cache:size=128m,mode=0750,uid=1000,gid=1000
     read_only: true
     cap_drop:
       - ALL
@@ -64,8 +68,9 @@ services:
       retries: 3
     ulimits:
       nofile:
-        soft: 256
-        hard: 256
+        # 256 esgotava descritores sob carga (J: 200–500 conexões simultâneas)
+        soft: 8192
+        hard: 8192
     logging:
       driver: json-file
       options:
@@ -73,11 +78,13 @@ services:
         max-file: '3'
     networks:
       - portal-internal
-    # docs/18 §2.7: container web ≤ 2 GB; CPU 2.0 (VPS Ampere 2 OCPU, 1ª réplica)
+    # docs/18 §2.7 + J (docs/20 §7): o Node usa ~1 núcleo; 1.0 por réplica deixa
+    # o outro OCPU para os demais serviços da VPS. Pico: 2 réplicas (2 × 1.0/1g) atrás da
+    # CDN — nesse caso o rate limit em memória passa a ser por réplica.
     deploy:
       resources:
         limits:
-          cpus: '2.0'
+          cpus: '1.0'
           memory: 1g
 
   ingest-worker:
@@ -129,4 +136,3 @@ networks:
 
 volumes:
   app-data: {}
-  app-isr-cache: {}

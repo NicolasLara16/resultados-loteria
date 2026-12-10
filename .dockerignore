@@ -3,6 +3,14 @@ node_modules
 out
 coverage
 data
+.data
+.data-*
+dist
+.lighthouseci
+.claude
+.tmpdebug
+.gate.lock
+*.tsbuildinfo
 .git
 .github
 docs

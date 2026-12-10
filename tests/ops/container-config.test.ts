@@ -68,9 +68,15 @@ describe('deploy/docker-compose.reference.yml (E1)', () => {
     expect(compose).not.toMatch(/ports:/); // NENHUMA porta publicada (M5)
   });
 
-  it('mesmo volume DATA_DIR; ISR cache só no app', () => {
+  it('mesmo volume DATA_DIR; .next/cache em tmpfs só no app (sem volume entre releases/réplicas)', () => {
     expect(compose.match(/app-data:\/app\/data/g)?.length).toBe(2);
-    expect(compose).toMatch(/app-isr-cache:\/app\/\.next\/cache/);
+    expect(compose).toMatch(/- \/app\/\.next\/cache:size=/);
+    expect(compose).not.toMatch(/app-isr-cache/);
+  });
+
+  it('release vem da imagem: compose não sobrescreve GIT_SHA/BUILD_DATE', () => {
+    expect(compose).not.toMatch(/^\s+GIT_SHA:/m);
+    expect(compose).not.toMatch(/^\s+BUILD_DATE:/m);
   });
 
   it('rootfs somente leitura + tmpfs + cap_drop ALL + no-new-privileges nos 2 serviços', () => {
