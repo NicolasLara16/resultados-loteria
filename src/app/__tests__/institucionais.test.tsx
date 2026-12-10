@@ -60,10 +60,10 @@ describe('páginas legais — conteúdo factual mínimo (docs/04 §2)', () => {
 
   it('marcadores [PREENCHER PELO DONO] presentes nas 4 páginas (bloqueiam o lançamento)', () => {
     for (const [nome, node] of [
-      ['sobre', <SobrePage />],
-      ['privacidade', <PoliticaPage />],
-      ['termos', <TermosPage />],
-      ['contato', <ContatoPage />],
+      ['sobre', <SobrePage key="sobre" />],
+      ['privacidade', <PoliticaPage key="privacidade" />],
+      ['termos', <TermosPage key="termos" />],
+      ['contato', <ContatoPage key="contato" />],
     ] as const) {
       expect(markup(node), `marcador em ${nome}`).toContain('[PREENCHER PELO DONO]');
     }

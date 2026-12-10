@@ -21,6 +21,11 @@ export default function GlobalError({
             Ocorreu uma falha inesperada. Tente recarregar a página; se persistir, volte em alguns
             minutos.
           </p>
+          {/* D21: navegação por documento completo — o global-error renderiza
+              <html> fora do layout, sem contexto de router (Link não é
+              garantido aqui); por isso <a> nativo com desativação pontual e
+              justificada da regra. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- global-error renderiza <html> fora do layout: sem contexto de router, a navegação é por documento completo (D21) */}
           <a href="/" className="mt-4 inline-flex min-h-11 items-center underline">
             Ir para o início
           </a>

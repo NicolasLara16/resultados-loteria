@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 import { Container } from '@/components/layout/Container';
 import { MarcadorDono } from '@/components/ui/MarcadorDono';
@@ -36,9 +37,9 @@ export default function ContatoPage() {
         </p>
         <p>
           Para questões de privacidade ou de dados, veja a{' '}
-          <a href="/politica-de-privacidade" className="underline">
+          <Link href="/politica-de-privacidade" className="underline">
             Política de Privacidade
-          </a>
+          </Link>
           .
         </p>
 
