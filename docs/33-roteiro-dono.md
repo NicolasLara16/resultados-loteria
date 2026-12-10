@@ -77,7 +77,7 @@ docker volume ls
 **Objetivo:** subir 2 serviços (app + ingest-worker) com a imagem do repositório. Detalhe completo: `docs/29 §2-§8`.
 
 1. Conectar o repo ao Coolify (docs/29 §3 — GitHub App read-only, auto-deploy **desligado**).
-2. Criar projeto `portal-homologacao` e 2 recursos a partir do Dockerfile:
+2. Criar projeto `portal-homologacao` e os 2 serviços — **alternativa mais simples:** 1 recurso **Docker Compose** (Build strategy "Docker Compose", Base Directory `/`, arquivo `deploy/docker-compose.coolify.yml`, branch `main`; o Coolify constrói a imagem e sobe os 2 serviços — detalhes em `docs/29 §4c`). Caminho manual (2 recursos a partir do Dockerfile):
    - **app**: porta interna 3000, `SITE_ENV=staging`, `SITE_URL=https://<url-de-homologacao>`, limites CPU 1.0 / RAM 1g / heap 640, health `/api/health`.
    - **ingest-worker**: command `node dist/cli/scripts/ingest.js daemon`, MESMO volume `app-data` em `/app/data`, **sem porta**, CPU 0.5 / RAM 256m.
 3. Deploy manual (botão Deploy — sem auto-deploy).
