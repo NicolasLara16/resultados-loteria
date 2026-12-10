@@ -9,7 +9,7 @@
 | Verificação | Evidência (comando/arquivo/commit) | Resultado | Severidade |
 |---|---|---|---|
 | Regras e conferência (oráculo) | `npx vitest run src/lotteries` (check.ts analítico vs `expandBet`, docs/07 §14 T1–T28; `src/lotteries/**/__tests__/`) | OK — parte dos 1028 testes (§4) | — |
-| Fixtures oficiais reais por modalidade | `tests/fixtures/<id>/*.caixa.json` + `.meta.json` (megasena 3084, quina 7164, lotofacil 3826, lotomania 2997/2990/2999-3000 via backfill real) | OK | — |
+| Fixtures oficiais reais por modalidade | `tests/fixtures/<id>/*.caixa.json` + `.meta.json` versionadas (megasena 3084, quina 7164, lotofacil 3826, lotomania 2997/2990 — conferir com `git ls-files tests/fixtures`); as janelas de backfill operacional (2951–3000 da Lotomania) pertencem ao **volume de dados do manager** (`.data/`, fora do repo), citadas em §2 como relato | OK (somente as versionadas; backfill operacional = relato separado, docs/13 "Fase 05 - onda 1") | — |
 | Varredura de consistência (adapt + assertConsistency em TODAS as fixtures habilitadas) | `src/lotteries/core/__tests__/fixtures-sweep.test.ts` (D71) | OK — 4/4 modalidades passam | — |
 | Casos oficiais do docs/07 §14 | `npx vitest run src/lotteries` — T1–T28 (docs/07 §14, corrigidos na §12) | OK | — |
 | Rateio e prêmios do payload real (D20: nunca calcular por percentual) | testes de adapter por modalidade (ex.: `lotomania/__tests__/adapter.test.ts` — 2997/2990/2999-3000) | OK | — |
@@ -92,6 +92,8 @@
 4. Backup/restore real do volume (docs/25) e monitoramento (docs/24) ativos.
 5. Certificado válido (Let's Encrypt/Certificado de origem) e origem fechada às faixas da CDN (docs/21 §1).
 
-## 10. Veredito
+## 10. Veredito (revisado em 2026-12-10, pós-auditoria preliminar docs/13 "Fase 05 - onda 1")
 
 **Nenhum item CRITICO aberto nesta matriz** (regra: CRITICO bloqueia lançamento). Bloqueios reais restantes são do checklist de go-live (docs/21 §9/D72): CDN + réplicas + carga repetida, borda provada e gate de dono. Itens BLOQUEADO desta matriz são de escopo não-habilitado (F7/F8/Timemania) ou dependem de autorização de GET — nenhum impede o lançamento das 4 modalidades habilitadas.
+
+**Riscos novos incorporados (scripts E6/E9, commitados após a versão inicial desta matriz):** os ALTO/MÉDIO da auditoria preliminar (`restore.sh` fail-open, symlink no tar, webhook em argv, permissões/lock do backup, JSON inseguro do monitor) foram **corrigidos** nesta onda (commits pós-`3d89c90`) e testados em `.tmpdebug` (10 testes — §6.1 do docs/13 revalida). Os riscos de **homologação** (borda, carga, rate limit dinâmico) continuam em docs/21 §9.

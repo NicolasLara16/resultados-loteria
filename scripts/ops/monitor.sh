@@ -17,8 +17,9 @@
 #   WARN_CERT_DAYS       dias p/ vencer (default 21) | CRIT_CERT_DAYS (default 7)
 #   MAX_INGEST_AGE_MIN   minutos sem atualização p/ WARN (default 90; docs/17 §2.5)
 #   ALERT_WEBHOOK_URL    opcional: POST JSON quando resultado != ok (ex.: webhook
-#                        do n8n já existente; a URL vem do cofre/env do dono —
-#                        NUNCA no repo)
+#                        do n8n existente). Fecho da reauditoria M-2/E6: a URL
+#                        NUNCA vai no argv (apareceria no `ps` do host) — é lida
+#                        por `curl -K -` da stdin. NUNCA no repo.
 #   SKIP_DOCKER=1        não consulta docker (host sem socket acessível)
 #
 # Saída: UMA linha JSON (stdout). Exit: 0 = ok, 1 = warn, 2 = crit.
@@ -161,15 +162,19 @@ fi
 add "\"page\": { \"path\": \"/mega-sena\", \"ok\": $PAGE_OK }"
 
 # ---------- idade da última atualização (status.json; docs/17 §2.4) ----------
+# Fecho da reauditoria M-2/E6: o DATA_DIR NÃO é interpolado no código JS
+# (apóstrofo na env quebraria o literal e quem controla a env local não pode
+# injetar JS). O caminho entra por ARGV (process.argv[1]).
 INGEST_AGE_MIN=""
 INGEST_LEVEL=0
 if [ -d "$DATA_DIR" ]; then
   INGEST_AGE_MIN=$(node -e "
     const fs = require('fs'), path = require('path');
+    const dataDir = process.argv[1];
     let newest = null;
     try {
-      for (const dir of fs.readdirSync('$DATA_DIR')) {
-        const p = path.join('$DATA_DIR', dir, 'status.json');
+      for (const dir of fs.readdirSync(dataDir)) {
+        const p = path.join(dataDir, dir, 'status.json');
         try {
           const s = JSON.parse(fs.readFileSync(p, 'utf8'));
           const t = s.lastSuccessAt ? Date.parse(s.lastSuccessAt) : NaN;
@@ -179,7 +184,7 @@ if [ -d "$DATA_DIR" ]; then
       if (newest !== null) console.log(Math.round((Date.now() - newest) / 60000));
       else console.log('');
     } catch { console.log(''); }
-  " 2>/dev/null || echo "")
+  " "$DATA_DIR" 2>/dev/null || echo "")
 fi
 if [ -n "$INGEST_AGE_MIN" ]; then
   # relógio atrasado/fuso errado: idade negativa = tratar como recém (não mascarar alerta)
@@ -230,11 +235,29 @@ fi
 OUT="{ \"level\": \"$LEVEL_LABEL\", \"ts\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", $BUF }"
 printf '%s\n' "$OUT"
 
-# alerta opcional (webhook do dono; nada de segredo no corpo/código)
-if [ "$LEVEL" != "0" ] && [ -n "$ALERT_WEBHOOK_URL" ]; then
-  curl -fsS -m 5 -H 'Content-Type: application/json' \
-    -d "{\"text\": \"portal-loterias: $LEVEL_LABEL — $OUT\"}" \
-    "$ALERT_WEBHOOK_URL" >/dev/null 2>&1 || true
+# alerta opcional (fecho da reauditoria M-2/E6):
+#   - a URL NUNCA vai no argv (apareceria no `ps` do host): entra por
+#     `curl -K -` (config lida da STDIN) alimentada por env;
+#   - o corpo é SERIALIZADO pelo node (JSON válido mesmo com aspas/quebra de
+#     linha na saída), passado por ARQUIVO (não argv);
+#   - nada disso vai a log.
+if [ "$LEVEL" != "0" ] && [ -n "$ALERT_WEBHOOK_URL" ] && command -v node >/dev/null 2>&1; then
+  PAYLOAD_FILE=$(mktemp "${TMPDIR:-/tmp}/portal-alert.XXXXXX")
+  CURLCFG=$(mktemp "${TMPDIR:-/tmp}/portal-curl.XXXXXX")
+  # corpo serializado (JSON de JSON com escape correto):
+  node -e "
+    const fs = require('fs');
+    let out = '';
+    process.stdin.on('data', (c) => { out += c; });
+    process.stdin.on('end', () => {
+      fs.writeFileSync(process.argv[1], JSON.stringify({ text: 'portal-loterias: ' + process.argv[2] + ' — ' + out.trim() }));
+    });
+  " "$PAYLOAD_FILE" "$LEVEL_LABEL" < "$OUT" 2>/dev/null
+  # curl config pela stdin: url = $ALERT_WEBHOOK_URL (nunca argv)
+  printf 'url = "%s"\n' "$ALERT_WEBHOOK_URL" | curl -fsS -m 5 -K - \
+    -H 'Content-Type: application/json' --data-binary "@$PAYLOAD_FILE" \
+    >/dev/null 2>&1 || true
+  rm -f "$PAYLOAD_FILE" "$CURLCFG"
 fi
 
 exit "$LEVEL"

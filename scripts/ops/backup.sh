@@ -49,33 +49,70 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# Permissões FECHADAS (M-2/E9 da reauditoria): staging e tar legíveis só pelo dono.
+umask 077
+
 if [ "$PAUSE_WORKER" = "1" ]; then
   if [ -z "$WORKER_CONTAINER" ]; then
     echo "backup: --pause-worker exige WORKER_CONTAINER" >&2
     exit 2
   fi
-  docker stop "$WORKER_CONTAINER" >/dev/null 2>&1 && paused=1
+  docker stop "$WORKER_CONTAINER" >/dev/null 2>&1 || {
+    echo "backup: docker stop do worker FALHOU — ABORTADO (não copie com escrita concorrente)" >&2
+    exit 2
+  }
+  paused=1
+  echo "backup: worker PAUSADO (consistência garantida)"
 fi
 
-# 1) cópia atômica para um staging fora do volume (evita tar lendo o arquivo
-#    no instante do rename; o par draws/meta é validado por sha256 na leitura, D23)
+# 1) cópia para staging fora do volume. NÃO é snapshot atômico por si: a
+#    garantia de consistência vem da VALIDAÇÃO do par na cópia (abaixo) ou da
+#    pausa do worker. A validação é OBRIGATÓRIA em ambos os casos.
 cp -R "$DATA_DIR" "$WORKDIR/data" || exit 2
 
-# trava de consistência: lock ativo na CÓPIA = escrita foi capturada no meio
+# trava de consistência 1: lock ativo na CÓPIA = escrita foi capturada no meio
 if find "$WORKDIR/data" -name '.lock' -print -quit 2>/dev/null | grep -q .; then
   echo "backup: lock ativo capturado na cópia — snapshot possivelmente inconsistente; ABORTADO (rode com --pause-worker)" >&2
   exit 3
 fi
 
-mkdir -p "$BACKUP_DIR"
+# trava de consistência 2: valida CADA par draws.json/meta.json pelo sha256
+# do manifesto na CÓPIA (fecha a janela cp(draws)/cp(meta) sem pausa):
+consistency_fail=0
+for dir in "$WORKDIR"/data/*/; do
+  [ -d "$dir" ] || continue
+  if [ -f "$dir/draws.json" ] && [ -f "$dir/meta.json" ]; then
+    expected=$(node -e "
+      const fs = require('fs');
+      let m;
+      try { m = JSON.parse(fs.readFileSync(process.argv[1], 'utf8')); } catch { console.log(''); process.exit(0); }
+      if (m && typeof m.sha256 === 'string') console.log(m.sha256);
+    " "$dir/meta.json" 2>/dev/null || echo "")
+    if [ -n "$expected" ]; then
+      actual=$(sha256sum "$dir/draws.json" 2>/dev/null | awk '{print $1}' \
+            || shasum -a 256 "$dir/draws.json" 2>/dev/null | awk '{print $1}')
+      if [ "$expected" != "$actual" ]; then
+        echo "backup: PAR INCONSISTENTE capturado em $(basename "$dir") (draws/meta divergem) — ABORTADO (rode com --pause-worker)" >&2
+        consistency_fail=1
+      fi
+    fi
+  fi
+done
+if [ "$consistency_fail" != "0" ]; then
+  exit 3
+fi
 
-# 2) tar.gz + checksum
+mkdir -p "$BACKUP_DIR"
+chmod 0700 "$BACKUP_DIR" 2>/dev/null || true
+
+# 2) tar.gz + checksum (arquivos 0600 via umask 077)
 tar -czf "$TARBALL" -C "$WORKDIR" data || exit 2
 if command -v sha256sum >/dev/null 2>&1; then
   sha256sum "$TARBALL" | awk '{print $1}' > "$TARBALL.sha256"
 elif command -v shasum >/dev/null 2>&1; then
   shasum -a 256 "$TARBALL" | awk '{print $1}' > "$TARBALL.sha256"
 fi
+chmod 0600 "$TARBALL" "$TARBALL.sha256" 2>/dev/null || true
 
 size=$(du -k "$TARBALL" | awk '{print $1}')
 echo "backup: OK $TARBALL (${size} KB; sha256=$(cat "$TARBALL.sha256" 2>/dev/null || echo '-'))"
