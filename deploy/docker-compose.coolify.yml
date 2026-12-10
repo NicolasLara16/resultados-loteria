@@ -1,0 +1,161 @@
+# deploy/docker-compose.coolify.yml — Fase 05 (2026-12-10)
+#
+# COMPOSE DE BUILD para o Coolify v4.7.10 (build pack "Docker Compose" a
+# partir do repo Git): o Coolify CONSTRÓI a imagem a partir do `Dockerfile`
+# e sobe os 2 serviços. Documentação oficial consultada (Coolify v4):
+#   https://coolify.io/docs/applications/builds/docker-compose
+# No painel: Base Directory = `/` (raiz do repo) e Docker Compose Location =
+# `deploy/docker-compose.coolify.yml` (caminho relativo ao base directory).
+# Detalhes de uso: docs/29 §4c. Imagem pronta (alternativa sem build):
+# deploy/docker-compose.reference.yml.
+#
+# DIFERENÇAS PARA O COOLIFY (vs reference.yml):
+# - `build:` somente no serviço `app`; os DOIS serviços usam a MESMA
+#   `image:` nomeada → a imagem é construída UMA vez e o worker reutiliza.
+#   Risco conhecido (ordem): o worker depende de `app` (depends_on) para a
+#   imagem já existir localmente quando ele for criado — documentado em
+#   docs/29 §4c.
+# - Sem `TZ`/`DATA_DIR`/`RATE_LIMIT_*`/`NODE_ENV`: são defaults da imagem
+#   (Dockerfile ENV: TZ=America/Sao_Paulo, DATA_DIR=/app/data; rate limit
+#   60/60 é o padrão do código). O que o dono precisa ajustar entra pelo
+#   painel do Coolify como variável de ambiente do recurso.
+# - Sem `name:` no topo: o Coolify gerencia o nome do projeto/compose
+#   (isola rede/volumes por recurso; não confirmado na doc — verificar na
+#   homologação).
+# - Domínio/porta NÃO vão neste arquivo: o domínio é configurado na aba
+#   **Domains** do recurso no Coolify (ele gera os labels do proxy
+#   Traefik automaticamente — nunca escrever labels de proxy à mão fora do
+#   modo Raw). Nenhuma `ports:` publicada (M5).
+#
+# PRINCÍPIOS mantidos (iguais ao reference.yml): sem porta publicada; rede
+# dedicada própria; volume nomeado próprio (NUNCA external/n8n/PostgreSQL);
+# rootfs somente leitura + tmpfs; cap_drop ALL; no-new-privileges; limites
+# de recursos; logging com rotação; SEM segredos neste arquivo (o dono
+# define no painel: Environment Variables do recurso).
+
+services:
+  app:
+    # A MESMA `image:` do worker (construída uma vez pelo `build:` abaixo).
+    # Tag: GIT_SHA do commit (o dono define GIT_SHA no painel); default
+    # `local` em build manual.
+    image: 'portal-loterias:${GIT_SHA:-local}'
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # D62: obrigatória e https:// — o Dockerfile RECUSA o build sem
+        # (guard no estágio de build). No painel, o Coolify marca
+        # ${SITE_URL:?} como obrigatória e não deixa deployar vazia.
+        SITE_URL: '${SITE_URL:? defina SITE_URL https:// no painel (D62)}'
+        # Release visível no /api/health (não é segredo). Defina GIT_SHA e
+        # BUILD_DATE no painel; default `unknown` (Dockerfile).
+        GIT_SHA: '${GIT_SHA:-unknown}'
+        BUILD_DATE: '${BUILD_DATE:-unknown}'
+    restart: unless-stopped
+    # Nenhuma porta publicada (M5): o Coolify roteia o domínio (aba Domains)
+    # para a porta interna 3000 pela rede do recurso.
+    environment:
+      # D62: origem canônica https (obrigatória; o servidor recusa subir sem)
+      SITE_URL: '${SITE_URL:? defina SITE_URL https:// no painel (D62)}'
+      # Homologação (E2, docs/21 §10): VAZIO = produção; `staging` = noindex
+      # + robots Disallow + sitemap 404. NUNCA deixar em staging no go-live.
+      SITE_ENV: '${SITE_ENV:-}'
+      # M-2: SÓ com a borda sobrescrevendo/removendo x-forwarded-for (Coolify/
+      # Traefik + Cloudflare; docs/21 §5; condição de go-live D72)
+      TRUST_PROXY: '${TRUST_PROXY:-0}'
+      # Heap abaixo do limite de memória do container (J: RSS máx. 319 MB)
+      NODE_OPTIONS: --max-old-space-size=640
+    volumes:
+      - app-data:/app/data
+    # .next/cache em tmpfs: cache NÃO persiste entre releases/réplicas
+    tmpfs:
+      - /tmp:size=64m,mode=0700,uid=1000,gid=1000
+      - /app/.next/cache:size=128m,mode=0750,uid=1000,gid=1000
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # App git-based Compose usa o healthcheck DO COMPOSE (a página Healthcheck
+    # de Application não se aplica — doc do Coolify)
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3000/api/health >/dev/null || exit 1']
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    ulimits:
+      nofile:
+        # 256 esgotava descritores sob carga (J: 200–500 conexões simultâneas)
+        soft: 8192
+        hard: 8192
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+    networks:
+      - portal-internal
+    # docs/18 §2.7 + J (docs/20 §7): 1 núcleo por réplica; pico 2 réplicas (D72)
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1g
+
+  ingest-worker:
+    # MESMA imagem do app (construída pelo `build:` do app); command override
+    # (D52/D22: ingestão EXCLUSIVAMENTE por CLI, sem endpoint HTTP)
+    image: 'portal-loterias:${GIT_SHA:-local}'
+    command: ['node', 'dist/cli/scripts/ingest.js', 'daemon']
+    # Garante ordem: a imagem já foi construída/criada pelo app quando o
+    # worker inicia. SEM `condition: service_healthy` (suporte do parser do
+    # Coolify não confirmado — verificar na homologação; docs/29 §4c).
+    depends_on:
+      - app
+    restart: unless-stopped
+    # SEM porta (nem interna relevante): o worker não atende HTTP.
+    # Sem environment: usa os defaults da imagem (DATA_DIR=/app/data,
+    # TZ=America/Sao_Paulo) — nada a sobrescrever.
+    volumes:
+      - app-data:/app/data
+    tmpfs:
+      - /tmp:size=32m,mode=0700,uid=1000,gid=1000
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # O HEALTHCHECK da imagem testa HTTP:3000 — o daemon não atende HTTP.
+    # Sobrescreve por verificação de PROCESSO (busybox pgrep existe no alpine).
+    healthcheck:
+      test: ['CMD-SHELL', 'pgrep -f "dist/cli/scripts/ingest.js daemon" >/dev/null || exit 1']
+      interval: 60s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+    networks:
+      - portal-internal
+    # docs/18 §2.7: daemon 256 MB
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256m
+
+networks:
+  # Rede dedicada DESTE recurso (o Coolify cria uma rede por recurso e
+  # namespaceia o nome). NUNCA `external: true` nem redes de outros
+  # serviços da VPS (n8n/PostgreSQL).
+  portal-internal:
+    driver: bridge
+
+volumes:
+  # Volume nomeado DESTE recurso (o Coolify namespaceia e mostra em
+  # Persistent Storage; compose-owned é read-only no painel — doc do Coolify).
+  app-data: {}
