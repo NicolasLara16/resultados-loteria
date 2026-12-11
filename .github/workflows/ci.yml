@@ -58,6 +58,12 @@ jobs:
     timeout-minutes: 60
     env:
       NEXT_TELEMETRY_DISABLED: 1
+      # D62: o build precisa da SITE_URL para BAKAR canonical/sitemap absolutos
+      # nas páginas estáticas/ISR (institucionais, editoriais, home). Sem ela, o
+      # prerender sai com canonical RELATIVA e o audit `canonical` do Lighthouse
+      # zera o SEO (score 0.92) em exatamente essas páginas — as dinâmicas
+      # (hub/concurso/histórico/conferidor) rendem em runtime e passam. O valor
+      # é o MESMO da origem de loopback que o LHCI serve (lighthouserc.cjs).
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
