@@ -133,6 +133,8 @@ cloudflared tunnel --url http://<ip-container>:3000
 
 **REQUER AUTORIZAÇÃO DO DONO:** instalar o cloudflared (binário novo no host). **Reversão:** `rm /usr/local/bin/cloudflared` (não afeta outros serviços; docs/30 §1).
 
+**Alternativa SEM instalar binário (recomendada):** rodar o cloudflared como **container efêmero** na rede do recurso — `docker run --rm --network <REDE_DO_RECURSO> cloudflare/cloudflared:latest tunnel --no-autoupdate --url http://app:3000` — liga o túnel ao `app` **sem publicar a porta 3000** e sem tocar Traefik/Coolify/n8n/PostgreSQL; descobrir a rede, limites, verificação e desfazer: **`docs/30 §1` item 5**.
+
 ### 4b. Firewall Oracle (REQUER AUTORIZAÇÃO DO DONO — só DEPOIS de tudo funcionando)
 
 > **AVISO DO SSH:** nunca fechar a porta 22 do seu IP. Testar o SSH numa **segunda sessão** antes de sair da atual. Reversão: restaurar as regras anotadas (docs/30 §3a). Fechar a origem (portas 80/443) para aceitar só Cloudflare ou usar Tunnel sem porta pública. No host, as regras vão no chain **DOCKER-USER** (Docker ignora INPUT). Detalhe e comandos: `docs/30 §3`.
