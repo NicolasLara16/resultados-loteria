@@ -58,17 +58,12 @@ jobs:
     timeout-minutes: 60
     env:
       NEXT_TELEMETRY_DISABLED: 1
-      # D62: http: só é aceito em loopback (parseSiteUrl, src/lib/site-url.ts);
-      # o LHCI serve http://127.0.0.1:3000 (BASE em lighthouserc.cjs), então o
-      # build usa a MESMA origem — as URLs absolutas do prerender coincidem
-      # com as auditadas.
-      SITE_URL: http://127.0.0.1:3000
-      # D62: o build precisa da SITE_URL para BAKAR canonical/sitemap absolutos
-      # nas páginas estáticas/ISR (institucionais, editoriais, home). Sem ela, o
-      # prerender sai com canonical RELATIVA e o audit `canonical` do Lighthouse
-      # zera o SEO (score 0.92) em exatamente essas páginas — as dinâmicas
-      # (hub/concurso/histórico/conferidor) rendem em runtime e passam. O valor
-      # é o MESMO da origem de loopback que o LHCI serve (lighthouserc.cjs).
+      # NÃO definir SITE_URL no job inteiro: o `npm test` (vitest) também a
+      # herdaria e os testes de metadados assumem SITE_URL AUSENTE (canonical
+      # relativa — quebra no run 48779908295, metadata-next.test.ts:81). A env
+      # vai SOMENTE no passo de build (abaixo); o servidor do LHCI recebe a
+      # SITE_URL de lighthouserc.cjs:68 (default BASE = http://127.0.0.1:3000,
+      # a MESMA origem do build).
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -80,7 +75,16 @@ jobs:
       # Instalação enxuta: auditorias/qualidade já rodam no job `ci` (sem
       # duplicar passos); o build é pré-requisito do LHCI, não um passo novo.
       - run: npm ci --ignore-scripts
+      # D62: o build precisa da SITE_URL para BAKAR canonical/sitemap absolutos
+      # nas páginas estáticas/ISR (institucionais, editoriais, home). Sem ela, o
+      # prerender sai com canonical RELATIVA e o audit `canonical` do Lighthouse
+      # zera o SEO (score 0.92) em exatamente essas páginas — as dinâmicas
+      # (hub/concurso/histórico/conferidor) rendem em runtime e passam. http:
+      # só é aceito em loopback (parseSiteUrl, src/lib/site-url.ts) e é a MESMA
+      # origem que o LHCI serve (lighthouserc.cjs:68).
       - run: npm run build
+        env:
+          SITE_URL: http://127.0.0.1:3000
       # URLs geradas de listEnabled() + snapshot E2E (.data-e2e, criado pelo
       # npm test — por isso o vitest também roda aqui); SITE_URL de loopback;
       # mediana de 3 execuções (docs/18 §3.2).
