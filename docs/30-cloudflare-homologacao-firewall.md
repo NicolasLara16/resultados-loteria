@@ -13,7 +13,7 @@
 **Procedimento Quick Tunnel (recomendado para homologação):**
 
 1. SSH na VPS (o dono).
-2. Instalar `cloudflared` (binário único, sem daemon). **A VPS Oracle é ARM64 (Ampere)** — o binário correto é `cloudflared-linux-arm64`, NÃO `cloudflared-linux-amd64` (tabela oficial de downloads: <https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/>):
+2. Instalar `cloudflared` (binário único, sem daemon) — **alternativa SEM container; a Opção A recomendada (item 5) usa o container oficial `cloudflare/cloudflared` e dispensa este passo**. A VPS Oracle é ARM64 (Ampere) — o binário correto é `cloudflared-linux-arm64`, NÃO `cloudflared-linux-amd64` (tabela oficial de downloads: <https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/>):
 ```sh
 # detectar a arquitetura (saída esperada na VPS Oracle Ampere: aarch64):
 uname -m    # aarch64 = arm64 | x86_64 = amd64
@@ -53,6 +53,98 @@ cloudflared tunnel --url http://<ip-container>:3000
    - **(b) subir o Quick Tunnel** (passo 3) e **anotar** a URL `https://<random>.trycloudflare.com`.
    - **(c) trocar o `SITE_URL` no painel pela URL real e REDEPLOY** (build novo).
    - **(d) impacto e manutenção:** no 1º deploy os metadados (canonical/OG/sitemap/JSON-LD) apontam para o placeholder — irrelevante em homologação, pois `SITE_ENV=staging` mantém `noindex`, robots `Disallow` e sitemap 404 (docs/21 §10); após (c) apontam para a URL real. Se o túnel reiniciar e a URL mudar: repetir (b)-(c) com a URL nova (troca no painel + redeploy). Por isso o Quick Tunnel serve **só para homologação**; domínio fixo = Tunnel nomeado (§2), decisão posterior (D72).
+
+5. **Ligar o túnel ao `app` SEM publicar a porta 3000 — Opção A (RECOMENDADA): container avulso na rede do recurso.**
+
+   > Análise 2026-12-11 (docs/29 §4c + docs oficiais abaixo). O cloudflared entra na rede DEDICADA do recurso do compose e aponta direto para o serviço `app`. **Nada é publicado no host; o compose, o Traefik, o Coolify, o n8n e o PostgreSQL não são tocados.** Fontes: rede por recurso e "serviços se alcançam pelo nome do serviço" (<https://coolify.io/docs/applications/builds/docker-compose> — "Compose networking" e "Domains"); comandos/limites do `docker run` e DNS do Docker: comportamento padrão do Docker; imagem oficial multi-arch amd64+arm64 do `cloudflare/cloudflared` (Docker Hub, tags `latest`); Quick Tunnel (<https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/>).
+
+   **Descobrir a rede e os containers (SOMENTE LEITURA):**
+
+   ```sh
+   # containers do recurso (os nomes reais têm sufixo do Coolify — anote):
+   docker ps --format '{{.Names}}\t{{.Image}}\t{{.Status}}' | grep -i portal-loterias
+
+   # redes do container app — a dedicada do recurso (nome com prefixo do
+   # compose/Coolify; anote; o ingest-worker tem de estar na MESMA rede):
+   docker inspect <nome-do-app> \
+     --format '{{range $rede, $cfg := .NetworkSettings.Networks}}{{$rede}}{{"\n"}}{{end}}'
+
+   # quem está anexado a essa rede (esperado: app, ingest-worker; depois o túnel):
+   docker network inspect <REDE_DO_RECURSO> \
+     --format '{{range .Containers}}{{.Name}}{{"\n"}}{{end}}'
+   ```
+
+   **Subir o túnel (efêmero, limitado, SEM nada publicado):** a imagem oficial `cloudflare/cloudflared` tem linux/arm64 nativo (confere com a VPS Ampere):
+
+   ```sh
+   docker run -d --name portal-tunel --rm \
+     --network <REDE_DO_RECURSO> \
+     --cpus 0.25 --memory 128m \
+     cloudflare/cloudflared:latest \
+     tunnel --no-autoupdate --url http://app:3000
+
+   # ler a URL https://<random>.trycloudflare.com (sai no log/stderr):
+   docker logs portal-tunel
+   ```
+
+   - `--rm` + `docker stop` destroem o container SEM deixar resíduo: nenhuma rede, volume ou arquivo é criado por você (só a rede JÁ EXISTENTE do recurso é usada).
+   - `--cpus/--memory` limitam o túnel; os limites do app (1 CPU/1 GB) e do worker (0,5/256 MB) do compose NÃO mudam (nenhum arquivo alterado).
+   - O túnel aponta SOMENTE para o `app`. O `ingest-worker` não atende HTTP (sem porta; não é alvo).
+   - `http://app:3000` usa o DNS do Docker: dentro da rede do recurso os serviços se alcançam pelo NOME do serviço (doc do Coolify). **Se não resolver**, use o nome REAL do container do app (com sufixo, do `docker ps`) — não confirmado: verificar na homologação.
+   - O Docker NÃO confirma na doc do Coolify restrições a um container EXTERNO anexado à rede do recurso (comportamento padrão do Docker) — o teste do item 8 valida.
+
+   **A URL real antes do build definitivo:** o 1º deploy já está de pé com `SITE_URL=https://homologacao.invalid` (item 4-a); o túnel acima é o alvo de pé — leia a URL com `docker logs portal-tunel`, anote, troque `SITE_URL` no painel e REDEPLOY (item 4-c). Se o túnel parar/reiniciar e a URL mudar: `docker stop portal-tunel`, rode de novo (novo `docker run`), leia a URL nova nos logs e repita a troca + redeploy.
+
+   **Por que NÃO a Opção B (túnel → Traefik do Coolify):**
+
+   | Critério | A: túnel na rede do recurso (recomendada) | B: túnel → Traefik (coolify-proxy) |
+   |---|---|---|
+   | Segurança | túnel só alcança a rede DEDICADA do recurso | tráfego passa pelo proxy COMPARTILHADO (n8n/PostgreSQL/Coolify usam o MESMO Traefik) |
+   | Simplicidade | 1 `docker run`; nenhum arquivo/painel | exige criar um **Domain** no Coolify IGUAL à URL efêmera, que muda a cada restart |
+   | Reversibilidade | `docker stop` (--rm): zero resíduo | altera a roteação do proxy global — mais superfície para errar |
+   | Impacto nos demais serviços | nenhum (rede própria; nada publicado) | regras de Host no proxy de todos |
+   | Publicar porta 3000 | NUNCA | NUNCA (mas o Traefik do host precisa ser alcançável, ex.: localhost:80) |
+   | TLS | HTTPS na borda do Cloudflare (Quick Tunnel) | TLS no Traefik/host a tratar |
+   | URL muda a cada restart | troca `SITE_URL` + redeploy (item 4) | MESMO trabalho + atualizar o Domain no Coolify a cada troca |
+
+   Opção A2 (serviço extra no compose) DESCARTADA: exigiria alterar o `deploy/docker-compose.coolify.yml` validado pela CI (e novo ciclo de gates/commit) para acoplar uma ferramenta temporária de homologação ao compose de produção — desnecessário.
+
+   **Testar (SOMENTE LEITURA; item 8 detalha saídas esperadas):**
+
+   ```sh
+   # de dentro da rede do recurso (busybox efêmero, --rm: não altera nada):
+   docker run --rm --network <REDE_DO_RECURSO> busybox \
+     wget -qO- http://app:3000/api/health
+   ```
+
+   **Verificação (SOMENTE LEITURA) e saída esperada:**
+
+   ```sh
+   # health LOCAL no container do app — JSON com release/status ("ok" ou "degraded"):
+   docker exec <nome-do-app> wget -qO- http://127.0.0.1:3000/api/health
+
+   # de FORA da VPS (seu PC), pela URL do túnel:
+   curl -s -o /dev/null -w '%{http_code}\n' \
+     https://<random>.trycloudflare.com/api/health          # esperado: 200
+   curl -sI https://<random>.trycloudflare.com/mega-sena \
+     | grep -i x-robots-tag                                 # esperado: noindex (SITE_ENV=staging; docs/21 §10)
+
+   # NO HOST da VPS: a porta 3000 NÃO pode aparecer publicada:
+   ss -ltnp | grep 3000                                     # esperado: NENHUMA linha
+   ```
+
+   > A rede do recurso **não é `internal: true`**: o `ingest-worker` precisa de saída para a internet (fala com as fontes oficiais da CAIXA — esperado, docs/17). O túnel também tem saída, mas só FAALA com o `app` (`--url http://app:3000`); o worker não escuta nada, então não é alvo.
+
+   **Parar e desfazer TUDO (sem afetar n8n/PostgreSQL/Coolify):**
+
+   ```sh
+   docker stop portal-tunel    # a URL morre com o túnel; --rm remove o container
+   docker rmi cloudflare/cloudflared:latest busybox   # opcional: liberar as imagens
+   ```
+
+   Nenhuma rede/volume/regra é criada por você em nenhum momento — não há mais nada a desfazer.
+
+   **Se remover o recurso no Coolify (ex.: fim da homologação):** a doc oficial avisa que a opção **"Permanently delete all volumes associated with this resource."** vem **MARCADA POR PADRÃO** ao deletar o recurso e APAGA os volumes dele (<https://coolify.io/docs/core/persistent-storage/storage-mounts/overview> — "The volume stays until you delete it..."). Para **preservar** o volume `app-data`: desmarcar essa opção na exclusão — e mesmo assim faça backup ANTES (docs/25 §2). "Persistent storage is not a backup" (mesma doc).
 
 **REQUER AUTORIZAÇÃO DO DONO:** instalar cloudflared na VPS (o binário é novo no host). **Reversão:** `rm /usr/local/bin/cloudflared` (não afeta outros serviços).
 
