@@ -1,6 +1,6 @@
 # 30 — Cloudflare/homologação/firewall (Fase 05, M2)
 
-> Responsável: **op-logica** · 2026-12-10 · Para o DONO executar. **Nada pago, nenhum domínio registrado.** Base: docs/21 (§1-§6 config, §9 checklist D72, §10 staging), docs/29 (deploy Coolify), docs/26 (portabilidade). Alterações sensíveis marcadas **REQUER AUTORIZAÇÃO DO DONO**; cada uma tem plano de reversão.
+> Responsável: **op-logica** · 2026-12-10 · rev. 2026-12-11 (ARM64, SITE_URL) · Para o DONO executar. **Nada pago, nenhum domínio registrado.** Base: docs/21 (§1-§6 config, §9 checklist D72, §10 staging), docs/29 (deploy Coolify), docs/26 (portabilidade). Alterações sensíveis marcadas **REQUER AUTORIZAÇÃO DO DONO**; cada uma tem plano de reversão.
 
 ## 1. Endereço de homologação (sem domínio, sem custo)
 
@@ -13,13 +13,24 @@
 **Procedimento Quick Tunnel (recomendado para homologação):**
 
 1. SSH na VPS (o dono).
-2. Instalar `cloudflared` (binário único, sem daemon):
+2. Instalar `cloudflared` (binário único, sem daemon). **A VPS Oracle é ARM64 (Ampere)** — o binário correto é `cloudflared-linux-arm64`, NÃO `cloudflared-linux-amd64` (tabela oficial de downloads: <https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/>):
 ```sh
-# baixar e colocar no PATH (verificar a versão atual em <https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/>)
-wget -qO /usr/local/bin/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+# detectar a arquitetura (saída esperada na VPS Oracle Ampere: aarch64):
+uname -m    # aarch64 = arm64 | x86_64 = amd64
+
+# baixar o binário da ARQUITETURA detectada (arm64 abaixo; amd64 SÓ se x86_64):
+wget -qO /usr/local/bin/cloudflared \
+  https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64
+# amd64: https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
 chmod +x /usr/local/bin/cloudflared
+
+# conferir a versão e o checksum SHA256 (a página de CADA release em
+# https://github.com/cloudflare/cloudflared/releases lista os SHA256 de
+# todos os binários — compare com o valor da release da sua versão):
+cloudflared --version
+sha256sum /usr/local/bin/cloudflared
 ```
-3. Rodar apontando para o app interno do Coolify (**a porta do container 3000, não a do host — o Coolify não publica porta**):
+3. Rodar apontando para o app interno do Coolify (**a porta do container 3000, não a do host — o Coolify não publica porta**; comando oficial do Quick Tunnel: `cloudflared tunnel --url http://localhost:<porta>`, <https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/>):
 ```sh
 # descobrir a porta interna exposta pela rede docker do Coolify:
 docker inspect portal-homologacao-app-<id> --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'
@@ -31,11 +42,17 @@ docker port <container>  # pode não ter; então usar o IP do container diretame
 cloudflared tunnel --url http://<ip-container>:3000
 # sai uma URL tipo https://abc-def-ghi.trycloudflare.com
 ```
-**Resultado esperado:** a URL aparece no stderr do cloudflared. **Se falhar:** verificar que o IP do container é alcançável do host; se o Coolify isolou a rede, `docker exec` no host ou adicionar o cloudflared como serviço na MESMA rede docker.
+**Resultado esperado:** a URL aparece no stderr do cloudflared. **Se falhar:** verificar que o IP do container é alcançável do host; se o Coolify isolou a rede, `docker exec` no host ou adicionar o cloudflared como serviço na MESMA rede docker. Limitações oficiais do Quick Tunnel (<https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/>): sem SLA (só teste/homologação), hostname muda a cada criação do túnel, teto de 200 requisições em voo (além disso → 429).
 
-4. **`SITE_URL` da homologação:** como a URL é **efêmera**, o `SITE_URL` precisa bater (D62 — canonical, sitemap e OG usam a origem). Dois caminhos:
-   - **Redeploy com novo SITE_URL:** copiar a URL efêmera e redeployar com `SITE_URL=https://abc-def-ghi.trycloudflare.com` (o build regenera canonical/sitemap/OG). A URL muda a cada restart → **redeploy a cada restart** (aceitável para homologação curta).
-   - **Domínio fixo (futuro):** quando o dono tiver o domínio, trocar para Cloudflare Tunnel nomeado (§2) com URL fixa e SITE_URL fixa — resolve de vez.
+4. **`SITE_URL` da homologação (ovo-e-galinha, resolvido em 4 etapas):** a URL do Quick Tunnel só existe DEPOIS que o túnel sobe e muda a cada restart, mas o `SITE_URL` entra no BUILD (o Dockerfile exige build-arg `https://`, D62; o servidor recusa subir sem — `src/instrumentation.ts`). O placeholder é aceito: `src/lib/site-url.ts` valida **qualquer** origem `https://` (sem verificação de TLD), então `https://homologacao.invalid` passa no build e no runtime. Sequência:
+   - **(a) 1º deploy com placeholder:** `SITE_URL=https://homologacao.invalid` (só para subir e validar o health DENTRO da VPS, sem expor):
+     ```sh
+     docker exec <container-app> wget -qO- http://127.0.0.1:3000/api/health
+     ```
+     (o healthcheck do compose já faz essa mesma checagem; confira também `docker logs <container-app>`)
+   - **(b) subir o Quick Tunnel** (passo 3) e **anotar** a URL `https://<random>.trycloudflare.com`.
+   - **(c) trocar o `SITE_URL` no painel pela URL real e REDEPLOY** (build novo).
+   - **(d) impacto e manutenção:** no 1º deploy os metadados (canonical/OG/sitemap/JSON-LD) apontam para o placeholder — irrelevante em homologação, pois `SITE_ENV=staging` mantém `noindex`, robots `Disallow` e sitemap 404 (docs/21 §10); após (c) apontam para a URL real. Se o túnel reiniciar e a URL mudar: repetir (b)-(c) com a URL nova (troca no painel + redeploy). Por isso o Quick Tunnel serve **só para homologação**; domínio fixo = Tunnel nomeado (§2), decisão posterior (D72).
 
 **REQUER AUTORIZAÇÃO DO DONO:** instalar cloudflared na VPS (o binário é novo no host). **Reversão:** `rm /usr/local/bin/cloudflared` (não afeta outros serviços).
 
