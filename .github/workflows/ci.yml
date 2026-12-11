@@ -58,6 +58,11 @@ jobs:
     timeout-minutes: 60
     env:
       NEXT_TELEMETRY_DISABLED: 1
+      # D62: http: só é aceito em loopback (parseSiteUrl, src/lib/site-url.ts);
+      # o LHCI serve http://127.0.0.1:3000 (BASE em lighthouserc.cjs), então o
+      # build usa a MESMA origem — as URLs absolutas do prerender coincidem
+      # com as auditadas.
+      SITE_URL: http://127.0.0.1:3000
       # D62: o build precisa da SITE_URL para BAKAR canonical/sitemap absolutos
       # nas páginas estáticas/ISR (institucionais, editoriais, home). Sem ela, o
       # prerender sai com canonical RELATIVA e o audit `canonical` do Lighthouse
