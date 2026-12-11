@@ -87,14 +87,27 @@ try {
     // diretório ainda não existe
   }
   const falhas = [];
+  const inicioTotal = Date.now();
   for (const url of config.collect.url) {
     let ok = false;
+    const inicioUrl = Date.now();
     for (let t = 1; t <= MAX_TENTATIVAS && !ok; t++) {
       console.log(`lhci-run: ${url} (tentativa ${t}/${MAX_TENTATIVAS})`);
       ok = lhci(['collect', `--config=${collectCfg}`, `--url=${url}`, '--additive']) === 0;
     }
-    if (!ok) falhas.push(url);
+    const decorridoUrl = Math.round((Date.now() - inicioUrl) / 1000);
+    if (ok) {
+      console.log(
+        `lhci-run: OK ${url} em ${decorridoUrl}s (acumulado ${Math.round((Date.now() - inicioTotal) / 1000)}s)`,
+      );
+    } else {
+      falhas.push(url);
+      console.error(`lhci-run: FALHA ${url} apos ${decorridoUrl}s`);
+    }
   }
+  console.log(
+    `lhci-run: coleta concluida — ${config.collect.url.length} URLs em ${Math.round((Date.now() - inicioTotal) / 1000)}s`,
+  );
   if (falhas.length > 0) {
     console.error(
       `lhci-run: coleta falhou após ${MAX_TENTATIVAS} tentativas: ${falhas.join(', ')}`,

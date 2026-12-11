@@ -47,8 +47,34 @@ jobs:
       - run: npm run bundle:report
       # CLI de ingestão (docs/09 §4.1, D26): o mesmo build da imagem.
       - run: npm run build:cli
-      # Lighthouse (docs/18 §3.2, D62): URLs geradas de listEnabled() + snapshot E2E
-      # (.data-e2e, criado pelo npm test); SITE_URL de loopback; mediana de 3 execuções.
+
+  # Lighthouse (docs/18 §3.2, D62) em job PRÓPRIO e PARALELO ao docker: 42 URLs ×
+  # 3 execuções = 126 auditorias levaram 29,1 min LOCALMENTE (runner mais rápido
+  # que o 2 vCPU do CI) — dentro de um job de 20 min com todos os passos antes,
+  # o passo estourava o timeout SEM falha de runtime (evidência: lhci-run loga
+  # o tempo por URL/acumulado). Sem reduzir URLs, execuções ou asserções.
+  lighthouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+      # Instalação enxuta: auditorias/qualidade já rodam no job `ci` (sem
+      # duplicar passos); o build é pré-requisito do LHCI, não um passo novo.
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      # URLs geradas de listEnabled() + snapshot E2E (.data-e2e, criado pelo
+      # npm test — por isso o vitest também roda aqui); SITE_URL de loopback;
+      # mediana de 3 execuções (docs/18 §3.2).
+      - run: npm test
+      - run: npm run build:cli
       - run: npm run test:lighthouse
 
   # Etapa I (docs/18 §2.5): a imagem de produção builda e SOBE em amd64 e arm64
